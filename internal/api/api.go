@@ -26,6 +26,14 @@ import (
 //go:embed ui/index.html
 var uiFS embed.FS
 
+// Request deadlines for the scan endpoints. The production HTTP server's
+// WriteTimeout must exceed DefaultExposureTimeout with room to encode the
+// partial page and write it back to the client.
+const (
+	DefaultScanTimeout     = 30 * time.Second
+	DefaultExposureTimeout = 90 * time.Second
+)
+
 // Scanner describes what the API server needs from a scanner.
 type Scanner interface {
 	ScanWithHolder(ctx context.Context, a mechanics.Asset, holder string) (*mechanics.Report, error)
@@ -54,6 +62,10 @@ type Server struct {
 	// default", never "allow unlimited"; an exposure endpoint without a
 	// bound would be N scans per request with nothing between them.
 	ExposureLimiter *RateLimiter
+	// ExposureTimeout bounds one exposure page. Zero uses
+	// DefaultExposureTimeout; the field also lets tests exercise deadline
+	// behavior with short, deterministic durations.
+	ExposureTimeout time.Duration
 	// ScanLimiter rate-limits GET /api/v1/scan per client address.
 	// When nil, no rate limit is applied — nil means "off", not "default".
 	// The limit is intentionally off by default for local use and development;
@@ -88,6 +100,7 @@ func NewServer(log *slog.Logger) *Server {
 // cannot be registered without appearing here; the OpenAPI coverage test uses
 // the same list to hold openapi.yaml to the surface the server actually serves.
 var Routes = []string{
+	"GET /api/v1/meta",
 	"GET /api/v1/scan",
 	"GET /api/v1/history",
 	"GET /api/v1/events",
@@ -137,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	handlers := map[string]http.HandlerFunc{
+		"GET /api/v1/meta":        s.handleMeta,
 		"GET /api/v1/scan":        scanHandler,
 		"GET /api/v1/history":     s.handleHistory,
 		"GET /api/v1/events":      s.handleEvents,
@@ -166,7 +180,23 @@ func (s *Server) Handler() http.Handler {
 			allowed[path] = method
 		}
 	}
-	return s.withObservability(s.withCORS(s.withAPIErrors(mux, allowed)))
+	return s.withObservability(s.withCacheControl(s.withCORS(s.withAPIErrors(mux, allowed))))
+}
+
+// Meta is the body of GET /api/v1/meta. It lets a client — the embedded UI in
+// particular — learn which report shape the server speaks before it renders
+// one. The two versions are independent: RouteVersion names the /api/vN
+// namespace, SchemaVersion names the Report JSON shape carried inside it.
+type Meta struct {
+	SchemaVersion int    `json:"schema_version"`
+	RouteVersion  string `json:"route_version"`
+}
+
+func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, Meta{
+		SchemaVersion: mechanics.ReportSchemaVersion,
+		RouteVersion:  "v1",
+	})
 }
 
 // withAPIErrors rewrites the plain-text 404 and 405 answers the router and the
@@ -333,7 +363,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), DefaultScanTimeout)
 	defer cancel()
 
 	// A CODE-ISSUER input is parsed locally; a C… contract input is resolved
@@ -426,6 +456,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("X-Assay-Undetermined", "false")
 	}
+	s.setScanFreshnessHeaders(w, report)
 	writeJSON(w, http.StatusOK, report)
 }
 

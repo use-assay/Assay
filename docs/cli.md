@@ -1,4 +1,4 @@
-# The CLI
+﻿# The CLI
 
 `assay` is one binary with several subcommands. Commands that emit a document
 (`scan`, `attestation`, `history`) print human-readable JSON by default, and
@@ -28,6 +28,8 @@ usage:
   assay checks                    print every check's ID and description
   assay serve [-addr] [-history PATH] [-history-retention N] [-observe FILE] [-observe-interval DURATION]
                                   serve the HTTP API and UI
+  assay healthcheck [-url URL]
+                                  probe a running server's /healthz endpoint
   assay version                   print scanner identity, preimage encodings
                                   and build (VCS, Go) information
 
@@ -233,6 +235,13 @@ Flags:
 - `-contract ID` — registry contract ID (default: live deployment, env `ASSAY_CONTRACT_ID`).
 - `-network NAME` — network used to derive the SAC ID (default: `testnet`, env `ASSAY_NETWORK`).
 
+Every command that scans also reads the asset's Stellar Asset Contract admin when
+an RPC endpoint is available: env `ASSAY_SAC_ADMIN_RPC_URL`. A testnet scan
+defaults to the SDF testnet endpoint; a pubnet scan skips the read unless the
+variable is set, because there is no pubnet RPC endpoint this project treats as
+authoritative. The admin is evidence only and never changes severity; see
+[the severity model](severity-model.md#the-sac-admin-is-evidence-not-a-severity-input).
+
 The contract and network default to `ASSAY_CONTRACT_ID` and `ASSAY_NETWORK` (or the
 compiled defaults: live testnet registry and testnet). The verdict classes are deliberately
 distinct, and each has its own exit code:
@@ -426,6 +435,25 @@ giving the number of seconds to wait.
 Behind a reverse proxy or load balancer, configure `-trusted-proxies CIDR[,CIDR...]`
 so rate limiters key on the real client IP from `X-Forwarded-For` rather than
 the proxy peer. Untrusted peers cannot spoof their bucket via headers. See [api.md](api.md).
+
+The container image runs this command as a non-root user with a `/data` history
+volume and a built-in healthcheck. See [serving.md](serving.md).
+
+## assay healthcheck
+
+Probes a running server's liveness endpoint. It exists for the container
+image's `HEALTHCHECK`, which cannot use a shell or curl because the runtime is
+`scratch`.
+
+```
+./assay healthcheck
+./assay healthcheck -url http://127.0.0.1:9090/healthz -timeout 2s
+```
+
+It succeeds only on `200` with the body `ok`; any other status, body, or
+connection failure is an error. The default URL is
+`http://127.0.0.1:8080/healthz`, the address `assay serve` listens on by
+default.
 
 ## assay version
 
