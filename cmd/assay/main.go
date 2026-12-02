@@ -117,6 +117,8 @@ func usage(w io.Writer) {
   assay serve [-addr] [-history PATH] [-history-retention N] [-observe FILE] [-observe-interval DURATION]
               [-attested FILE [-registry-rpc URL] [-staleness-window D]]
                                   serve the HTTP API and UI
+  assay healthcheck [-url URL]
+                                  probe a running server's /healthz endpoint
   assay version                   print scanner identity, preimage encodings
                                   and build (VCS, Go) information
 
@@ -207,6 +209,8 @@ func runWith(args []string, d commandDeps) error {
 		return runChecks(args[1:], d)
 	case "serve":
 		return d.serve(args[1:], log)
+	case "healthcheck":
+		return runHealthcheck(args[1:])
 	case "version", "-version", "--version":
 		// The identity form works both as a subcommand and as the
 		// conventional top-level flag, so `assay version`, `assay -version`
@@ -863,13 +867,7 @@ func runServe(args []string, log *slog.Logger) error {
 	srv.History = historyStore
 	defer func() { _ = historyStore.Close() }()
 
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
+	httpSrv := newHTTPServer(*addr, srv.Handler())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -907,6 +905,21 @@ func runServe(args []string, log *slog.Logger) error {
 			return fmt.Errorf("serve: shutdown: %w", err)
 		}
 		return nil
+	}
+}
+
+const serverWriteTimeoutMargin = 30 * time.Second
+
+// newHTTPServer keeps the server-level write deadline beyond every handler
+// deadline. In particular, exposure may spend 90 seconds assembling a page;
+// the additional margin leaves time to encode and send its partial response.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      api.DefaultExposureTimeout + serverWriteTimeoutMargin,
+		IdleTimeout:       120 * time.Second,
 	}
 }
 

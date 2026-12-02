@@ -21,6 +21,11 @@ worked example contract that is also deployed on testnet
 [docs/deployment.md](docs/deployment.md) has the transaction hashes, the
 attested assets, and the live fail-closed checks.
 
+There is **no hosted `assay serve` instance**. Run it locally or from the
+container image ([docs/serving.md](docs/serving.md)); the decision and its
+prerequisites are recorded in
+[docs/public-instance.md](docs/public-instance.md).
+
 ## Why this exists
 
 Stellar already has a reputation layer, and Assay does not rebuild it.
@@ -122,10 +127,14 @@ Read or change the code, or review a design.
 | [docs/testing.md](docs/testing.md) | Package-level testing guide: which test belongs where, and how CI runs them |
 | [docs/automerge.md](docs/automerge.md) | How the automerge bot evaluates and merges pull requests, and how to dry-run changes |
 | [docs/mutation-catalogue.md](docs/mutation-catalogue.md) | The mutation catalogue and baseline: which mutations were applied by hand, and what the tests caught |
+| [docs/automerge.md](docs/automerge.md) | How the pull-request automerge bot decides whether to merge or leave guidance |
 | [docs/sep-asset-safety-attestation.md](docs/sep-asset-safety-attestation.md) | Draft SEP for the asset safety attestation interface |
 | [docs/sessions/2026-08-10-mvp-core.md](docs/sessions/2026-08-10-mvp-core.md) | Session log: empty repo to a working scanner, eval and contract |
 | [docs/sessions/2026-08-15-testnet-deployment.md](docs/sessions/2026-08-15-testnet-deployment.md) | Session log: the contract from passing local tests to live on testnet |
 | [docs/sessions/2026-09-17-audit-and-provenance.md](docs/sessions/2026-09-17-audit-and-provenance.md) | Session log: an integrity audit of what is merged and how to reproduce it |
+| [docs/sessions/2026-10-05-severity-and-accountability.md](docs/sessions/2026-10-05-severity-and-accountability.md) | Session log: structural separation of severity and accountability |
+| [docs/sessions/2026-10-18-build-and-reproducibility.md](docs/sessions/2026-10-18-build-and-reproducibility.md) | Session log: Go support floors and reproducible attestations |
+| [docs/sessions/2026-10-23-admin-transfer.md](docs/sessions/2026-10-23-admin-transfer.md) | Session log: a two-step, observable registry admin handover |
 
 ### For operators
 
@@ -134,9 +143,13 @@ Run the scanner and the registry.
 | Document | What's in it |
 | --- | --- |
 | [docs/deployment.md](docs/deployment.md) | Deployed addresses, attested assets, transaction hashes |
+| [docs/serving.md](docs/serving.md) | Running `assay serve` from the container image or source: non-root, healthcheck, history volume, caching headers |
+| [docs/public-instance.md](docs/public-instance.md) | Decision: no hosted public instance yet, with costs and prerequisites |
 | [docs/attester-key.md](docs/attester-key.md) | Attester key custody, loss/compromise response, rotation limits |
 | [docs/attester.md](docs/attester.md) | `assay-attester`: the keyless dry-run and the issuer watcher that run ahead of the attestation writer |
+| [docs/reattestation.md](docs/reattestation.md) | Runbook: refreshing the attested corpus before attestations age out of a gate's window |
 | [docs/attestation-correction.md](docs/attestation-correction.md) | Runbook: treating a wrong attestation as an incident and correcting it |
+| [docs/reattestation.md](docs/reattestation.md) | Runbook: re-attesting the full corpus when attestations age out |
 | [docs/reattestation.md](docs/reattestation.md) | Runbook: refreshing the attested corpus before attestations age out of the gate's window |
 | [docs/source-outage.md](docs/source-outage.md) | Runbook: what to do when a scan reports an upstream source failure |
 | [docs/reproducibility-mismatch.md](docs/reproducibility-mismatch.md) | Runbook: the reproducibility job reports a mismatch |
