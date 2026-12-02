@@ -381,6 +381,7 @@ jobs:
             ./scripts/check-translations.sh --changed-since "origin/$BASE_REF"
           else
             ./scripts/check-translations.sh
+          fi
 
   # A container is the usual way someone evaluates a service. This job proves
   # the image builds from a clean checkout, runs as non-root, answers /healthz,
