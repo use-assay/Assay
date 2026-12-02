@@ -184,7 +184,7 @@ async function handle({ github, core, owner, repo, defaultBranch, listed, refusa
       core.warning(`#${n}: merge failed: ${err.message}`);
       ev.holds.push({
         title: 'The bot could not complete the merge',
-        detail: `GitHub refused: \`${err.message}\`. A maintainer needs to look; nothing is required from you unless this says otherwise.`,
+        detail: `${ev.attemptedDespite ? `GitHub reported this PR as \`${ev.attemptedDespite}\` to the bot, so the merge was attempted anyway. ` : ''}GitHub refused: \`${err.message}\`. A maintainer needs to look; nothing is required from you unless this says otherwise.`,
       });
       await upsertComment({ github, owner, repo, n, act, body: render(pr, ev, 'HOLD') });
     }
@@ -298,8 +298,13 @@ async function evaluate({ github, core, owner, repo, defaultBranch, pr, refusals
     }
   }
 
-  // GitHub's own verdict is the final word. By now every cause we can explain
-  // has been listed; this catches anything else a ruleset is enforcing.
+  // By now every cause we can explain has been listed. `mergeable_state` is
+  // computed per viewer: this token cannot bypass rules an admin can, so it
+  // can read `blocked` for a PR an admin sees as `clean` even with every
+  // required check green. So `blocked` is not trusted as a verdict. The merge
+  // is attempted instead; the ruleset enforces its rules server-side and the
+  // refusal, if any, names the reason (see the catch in handle()).
+  let attemptedDespite = null;
   const explained = security.length + blockers.length + holds.length + pending.length > 0;
   if (!explained && !MERGEABLE_STATES.includes(pr.mergeable_state)) {
     if (pr.mergeable_state === 'unknown') {
@@ -310,14 +315,11 @@ async function evaluate({ github, core, owner, repo, defaultBranch, pr, refusals
         detail: `Update it (\`git fetch upstream && git rebase upstream/${defaultBranch}\`, or use "Update branch") and push.`,
       });
     } else {
-      holds.push({
-        title: `GitHub reports this PR as \`${pr.mergeable_state}\``,
-        detail: 'A repository rule the bot cannot see through is blocking the merge. A maintainer needs to look; nothing is required from you unless a reviewer asks.',
-      });
+      attemptedDespite = pr.mergeable_state;
     }
   }
 
-  return { security, blockers, holds, pending };
+  return { security, blockers, holds, pending, attemptedDespite };
 }
 
 // ----------------------------------------------------------------- comments
