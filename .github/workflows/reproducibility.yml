@@ -4,9 +4,9 @@ name: Reproducibility
 #
 # This job re-scans the ten attested assets live and diffs each fresh
 # evidence_hash against docs/deployment.md. It is the regression test for
-# #24 (host-specific transport text in the preimage): while #24 is open it is
-# expected to report BERKSHIRE/KALE mismatches from any machine whose DNS
-# resolver differs from the attester's.
+# #24 is covered deterministically: transport/fetch failures are canonicalized
+# before hashing, so a fresh run must distinguish real evidence drift from
+# wording or resolver differences instead of baking host text into the hash.
 #
 # Deliberately NOT on the PR path: it depends on live third-party sources
 # (Horizon, StellarExpert, issuer stellar.toml hosts), so running it per-PR
@@ -33,12 +33,12 @@ jobs:
     # Ten live scans at ~5-15s each, plus retries on transient errors.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pinned to the module's own version, as in ci.yml: when `stable`
       # moved to a newer Go than golangci-lint was built with, every check
       # failed for reasons unrelated to the code under test.
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
