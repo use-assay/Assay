@@ -217,6 +217,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  cross-os:
+    name: Go tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The full Go suite on macOS and Windows. Tests that need a Unix-only
+      # facility skip with a stated reason; nothing is excluded from the run.
+      - name: go test ./...
+        run: go test ./...
+
   # The encoding has been reimplemented by hand from the specification twice,
   # and both times the mistake was invisible until someone compared hashes.
   # This job runs a second implementation (scripts/preimage_encoder.py, written
