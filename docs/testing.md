@@ -1,6 +1,6 @@
 # Package-level testing guide
 
-Go tests require Go 1.26.10 or later. The `go` directive in `go.mod` is
+Go tests require Go 1.26.12 or later. The `go` directive in `go.mod` is
 the source of truth for the minimum version. CI also runs the attestation
 golden-file tests on Go 1.26.x and 1.27.x.
 
@@ -192,13 +192,58 @@ make lint    # golangci-lint
 make fmt     # gofmt -w .
 ```
 
-Use the Go version named in `go.mod` (**1.26.10**): every CI job pins to it via
+Use the Go version named in `go.mod` (**1.26.12**): every CI job pins to it via
 `go-version-file`, and the floor was raised there to clear the reachable
 `net/http` and `crypto/x509` advisories that fail `govulncheck` on older
 standard libraries. A
 toolchain above the floor is fine — `attest-reproducibility` runs the golden
 preimage tests on `1.26.x` and `1.27.x` — but a toolchain below it cannot build
 the module. See [CONTRIBUTING.md](../CONTRIBUTING.md#go-toolchain).
+
+## Benchmarks
+
+Run the benchmarks locally (no network; fixtures are committed):
+
+```sh
+go test ./... -run '^$' -bench . -benchmem
+```
+
+The hot paths have benchmarks with `b.ReportAllocs()`:
+
+| Benchmark | What it measures |
+| --- | --- |
+| `BenchmarkEngineCorpus` (`internal/mechanics`) | The classifier engine over every known corpus subject |
+| `BenchmarkReportJSONEncode` (`internal/mechanics`, `internal/attest`) | JSON encoding of reports |
+| `BenchmarkPreimageEncode`, `BenchmarkFromReport` (`internal/attest`) | Evidence preimage encoding and attestation parameter derivation |
+| `BenchmarkPreimageHash` (`internal/attest`) | SHA-256 hashing of an encoded preimage |
+| `BenchmarkStoreAppend`, `BenchmarkStoreList` (`internal/history`) | In-memory history writes and reads |
+| `BenchmarkScanHandler` (`internal/api`) | The `/api/v1/scan` handler over golden fixture stubs |
+
+CI runs `.github/workflows/benchmarks.yml` on pull requests. It runs every
+benchmark against the base and head commits with `-count=10`, compares them
+with a pinned `benchstat` tool (not a module dependency), and fails when a
+change is statistically significant (`p < 0.05`) and worse by more than 20% in
+time per operation or allocations per operation. The benchstat table is posted
+to the job summary.
+
+### Baseline
+
+Informational baseline recorded 2026-12-17 on the development VM
+(`go test ./... -run '^$' -bench . -benchmem -benchtime=100ms`, Go 1.27.5,
+linux/amd64). Absolute numbers depend on the machine; use the CI comparison,
+not this table, to judge a change.
+
+| Benchmark | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| `BenchmarkEngineCorpus` | 507855 | 133855 | 820 |
+| `BenchmarkReportJSONEncode` (mechanics) | 727323 | 110139 | 587 |
+| `BenchmarkPreimageEncode` | 72029 | 104395 | 132 |
+| `BenchmarkPreimageHash` | 1420 | 768 | 3 |
+| `BenchmarkFromReport` | 68168 | 105184 | 136 |
+| `BenchmarkReportJSONEncode` (attest) | 10460 | 1360 | 11 |
+| `BenchmarkStoreAppend` | 19119 | 572 | 4 |
+| `BenchmarkStoreList` | 10115 | 16448 | 2 |
+| `BenchmarkScanHandler` | 2799328 | 121676 | 966 |
 
 ## End-to-end tests on a local network
 

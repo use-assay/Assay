@@ -77,7 +77,7 @@ the reason to have a check at all is that it knows when that is fine.
 
 ## Development
 
-Go development requires Go 1.26.10 or later. The `go` directive in
+Go development requires Go 1.26.12 or later. The `go` directive in
 `go.mod` is the source of truth for the minimum version.
 
 ```sh
@@ -120,19 +120,18 @@ make read   ASSET=CODE-ISSUER   # read it back with get_safety
 
 ### Go toolchain
 
-The module's Go floor lives in `go.mod` (`go 1.26.10`) and nowhere else: every
+The module's Go floor lives in `go.mod` (`go 1.26.12`) and nowhere else: every
 CI job reads it with `go-version-file: go.mod`, so raising the floor raises
 every job at once. `setup-go` also exports `GOTOOLCHAIN=local`, so a job
 running below the floor fails rather than quietly downloading a newer Go.
 
-The floor is **1.26.10** because Go 1.25 is end-of-life and `govulncheck`
+The floor is **1.26.12** because Go 1.25 is end-of-life and `govulncheck`
 reports reachable standard-library vulnerabilities in `net/http` (GO-2026-6617
 and GO-2026-6613 among them) and in `crypto/x509` (GO-2026-6809, fixed in
 1.26.10). These are on paths Assay uses to fetch attacker-controlled
 `stellar.toml` documents and to verify TLS certificates. The floor was raised
 from `1.22` to `1.25.13` on 2026-10-06, from `1.25.13` to `1.26.9` on
-2026-10-16, and from `1.26.9` to `1.26.10` on 2026-10-21, each time as a
-deliberate commit recorded here. Raise it the same way, and verify before and
+2026-10-16, and from `1.26.9` to `1.26.10` on 2026-10-21, and to `1.26.12` on 2026-12-17 to clear the reachable `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052 fixed in 1.26.12 (#702), each time as a deliberate commit recorded here. Raise it the same way, and verify before and
 after:
 
 ```sh
