@@ -59,6 +59,22 @@ be writable by `65532:65532`; without a mount, history is written inside the
 container and disappears with it. The retention and file format are documented
 in [history.md](history.md).
 
+### Compose example
+
+[deploy/docker-compose.yml](../deploy/docker-compose.yml) is a minimal Compose
+deployment: it builds the image from this checkout, sets `ASSAY_NETWORK`
+(`pubnet` by default), mounts the named `assay-history` volume at `/data`, and
+runs the image's `/healthz` healthcheck.
+
+```sh
+docker compose -f deploy/docker-compose.yml up --build
+curl http://127.0.0.1:8080/healthz   # ok
+```
+
+Set `ASSAY_NETWORK=testnet` for a testnet scanner, and use a separate history
+volume per network: the log does not record which network it came from. For a
+pinned deployment, replace the build block with a released image tag.
+
 ## Running from source
 
 ```sh
