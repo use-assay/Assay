@@ -17,7 +17,7 @@ To reproduce any row:
 
 ```sh
 ./assay scan CODE-ISSUER              # the findings and reasoning
-./assay attestation -raw CODE-ISSUER  # severity, flags, evidence_hash
+./assay attestation -raw CODE-ISSUER  # severity, flags, evidence_hash, preimage_version
 ./assay attestation -preimage CODE-ISSUER   # the exact bytes hashed
 make read ASSET=CODE-ISSUER           # what the contract actually stores
 ```

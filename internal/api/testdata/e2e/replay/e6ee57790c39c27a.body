@@ -1,0 +1,31 @@
+ACCOUNTS = ["GCHDGFUGRMN5BR74LEBUMHHTWYIBIMI6M2LL2K3EQSRUF6GV6MAT4ZQK", "GASQH4XYX2TR4KZE4VMUNELK4L5JPJQJEJZCMZHJ3L4ELPZGF6QGRLMD", "$validator_us"]
+ASSET_VALIDATOR = "$validator_us"
+FEDERATION_SERVER = "https://mobius.network/api/stellar/federation"
+NODE_NAMES = ["GB7H5CNUNVCM6KGG6P2LAQE4YZP4D6CHFJRSSS34VNEPDDVIFAWRJ7ZA validator_us"]
+OUR_VALIDATORS = ["$validator_us"]
+[DOCUMENTATION]
+ORG_DBA = "Mobius Network"
+ORG_GITHUB = "mobius-network"
+ORG_KEYBASE = "mobiusnetwork"
+ORG_NAME = "Mochi, Inc."
+ORG_OFFICIAL_EMAIL = "hello@mobius.network"
+ORG_TWITTER = "mobius_network"
+ORG_URL = "https://mobius.network"
+[[CURRENCIES]]
+code = "MOBI"
+conditions = "There will only ever be 888 million MOBI."
+desc = "Token powering the Mobius Network https://mobius.network/"
+display_decimals = 7
+fixed_number = 888000000
+image = "https://mobius.network/mobi.png"
+issuer = "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH"
+name = "Mobius"
+status = "live"
+[[PRINCIPALS]]
+email = "david@mobius.network"
+github = "dgobaud"
+id_photo_hash = "45556303b89c9fe13725dc14ac1ecf8694b4795c4c956703f30fc56cdce334c3"
+keybase = "davidgobaud"
+name = "David Gobaud"
+telegram = "dgobaud"
+twitter = "davidgobaud"

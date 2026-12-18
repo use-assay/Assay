@@ -331,3 +331,66 @@ func TestUISchemaMismatchServed(t *testing.T) {
 		})
 	}
 }
+
+// exposureScript returns the exposure view's part of the page script: from its
+// header comment to the init function that follows it.
+func exposureScript(t *testing.T, html string) string {
+	t.Helper()
+	start := strings.Index(html, "// Account exposure over GET /api/v1/exposure.")
+	end := strings.Index(html, "(async function init()")
+	if start < 0 || end < start {
+		t.Fatal("ui/index.html has no recognizable exposure view block")
+	}
+	return html[start:end]
+}
+
+// TestUIExposureView pins the account exposure view (#610): it reads the
+// paginated endpoint, follows next_cursor to the end, honours Retry-After with
+// a visible countdown, keeps undetermined and failed assets distinct from
+// complete ones, links each row to the single-asset view, and restores itself
+// from ?account=. The browser suite in e2e/ui drives all of this for real; this
+// test keeps the pieces from being removed in a build that never runs it.
+func TestUIExposureView(t *testing.T) {
+	html := readUISource(t)
+	for _, want := range []struct{ name, needle string }{
+		{"offers the mode", `role="tab" id="tab-account"`},
+		{"has an account input", `<input id="account"`},
+		{"reads the exposure endpoint", "'/api/v1/exposure?account='"},
+		{"follows next_cursor", "body.next_cursor"},
+		{"offers the next page", "'Load more'"},
+		{"stops on the last page", "End of list: every trustline this account holds has been shown."},
+		{"says a partial list is partial", "This list is partial: assets not yet loaded have not been checked."},
+		{"reads Retry-After on 429", "r.headers.get('Retry-After')"},
+		{"handles 429", "r.status === 429"},
+		{"shows the wait", "Rate limited."},
+		{"counts it down", "'Loading this page again in '"},
+		{"marks undetermined assets", "Undetermined — the severity shown is a floor"},
+		{"marks failed assets", "Scan failed — no answer for this asset"},
+		{"links a row to the single-asset view", "target.searchParams.set('holder', account)"},
+		{"restores ?account= deep links", "params.get('account')"},
+		{"keeps the URL in step", "url.searchParams.set('account', account)"},
+	} {
+		if !strings.Contains(html, want.needle) {
+			t.Errorf("ui/index.html exposure view no longer %s (missing %q)", want.name, want.needle)
+		}
+	}
+}
+
+// TestUIExposureRendersNoAggregate is the page-side half of
+// TestExposureHasNoAggregateScore: the exposure view renders each held asset
+// on its own and never counts, sums or scores them. Comments are stripped
+// first so the rule may be explained without tripping it.
+func TestUIExposureRendersNoAggregate(t *testing.T) {
+	code := exposureScript(t, readUISource(t))
+	code = regexp.MustCompile(`(?m)^\s*//.*$`).ReplaceAllString(code, "")
+	for _, forbidden := range []*regexp.Regexp{
+		regexp.MustCompile(`\.reduce\(`),
+		regexp.MustCompile(`(?i)\bscore\s*(=|\+=|:)`),
+		regexp.MustCompile(`(?i)portfolio|overall|safeCount|clearCount|riskCount`),
+		regexp.MustCompile(`(?i)'[^']*\b\d*\s*(safe|clear) (assets|holdings)\b`),
+	} {
+		if loc := forbidden.FindStringIndex(code); loc != nil {
+			t.Errorf("exposure view computes or renders an aggregate (%s): %q", forbidden, code[loc[0]:loc[1]])
+		}
+	}
+}

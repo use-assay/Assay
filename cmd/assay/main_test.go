@@ -141,9 +141,10 @@ func TestDispatch(t *testing.T) {
 	})
 }
 
-// TestAttestationRawGolden pins the -raw format. The Makefile parses it
-// positionally with `cut -f1 -f2 -f3`, so the separators, the field order and
-// the trailing newline are a contract.
+// TestAttestationRawGolden pins the -raw format. scripts/attest-run.sh parses
+// it positionally with `cut -f1` … `cut -f4`, so the separators, the field
+// order and the trailing newline are a contract. The fourth field is the
+// preimage version the registry stores (#609).
 func TestAttestationRawGolden(t *testing.T) {
 	d, out, _, _ := deps(testReport(), nil)
 	if err := runWith([]string{"attestation", "-raw", "USDC-" + cliIssuer}, d); err != nil {
@@ -154,14 +155,25 @@ func TestAttestationRawGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromReport: %v", err)
 	}
-	want := fmt.Sprintf("%d\t%d\t%s\n", params.Severity, params.Flags, params.EvidenceHash)
+	want := fmt.Sprintf("%d\t%d\t%s\t%d\n", params.Severity, params.Flags, params.EvidenceHash, params.PreimageVersion)
 	if got := out.String(); got != want {
 		t.Fatalf("-raw output = %q, want %q", got, want)
 	}
 
 	fields := strings.Split(strings.TrimRight(out.String(), "\n"), "\t")
-	if len(fields) != 3 {
-		t.Fatalf("-raw has %d tab-separated fields, want 3: %q", len(fields), out.String())
+	if len(fields) != 4 {
+		t.Fatalf("-raw has %d tab-separated fields, want 4: %q", len(fields), out.String())
+	}
+	// testReport binds a check set and a network but no scanner identity, so
+	// it is a v3 report: the version printed is the encoding the hash was
+	// computed under, not the newest one the binary knows. Before #609 the
+	// registry would have stored this hash as v4.
+	if fields[3] != "3" {
+		t.Errorf("-raw preimage_version field = %q, want 3", fields[3])
+	}
+	if !strings.HasPrefix(params.Preimage, "assay-evidence-v3\n") {
+		t.Errorf("testReport preimage is %q, the version field must match it",
+			strings.SplitN(params.Preimage, "\n", 2)[0])
 	}
 	if fields[0] != "2" {
 		t.Errorf("-raw severity field = %q, want 2", fields[0])

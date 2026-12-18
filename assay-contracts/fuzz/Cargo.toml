@@ -1,0 +1,39 @@
+# Sequence fuzzer for the safety registry (#611).
+#
+# This crate is its own workspace, outside assay-contracts' members: cargo-fuzz
+# builds it with nightly and sanitizer flags, and none of that should reach the
+# contract build. The harness is a library so the committed regression inputs
+# replay under plain `cargo test` on the pinned stable toolchain, without
+# cargo-fuzz or nightly. See README.md for the invariants and how to run it.
+[package]
+name = "assay-registry-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+# testutils brings the SDK's `arbitrary` support (re-exported as
+# soroban_sdk::testutils::arbitrary), mock auths and the in-process host.
+soroban-sdk = { version = "29.0.1", features = ["testutils"] }
+assay-safety-registry = { path = "../contracts/safety-registry" }
+
+[[bin]]
+name = "registry_sequences"
+path = "fuzz_targets/registry_sequences.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

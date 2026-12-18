@@ -79,6 +79,31 @@ const PreimageVersionScanner = "assay-evidence-v4"
 // the network and the scanner.
 var ErrUnencodable = errors.New("attest: report's bindings match no preimage encoding")
 
+// MinPreimageVersion and MaxPreimageVersion bound the numeric preimage version
+// the registry accepts in attest() and attest_many(): the N of
+// assay-evidence-vN. They mirror the contract's MIN_PREIMAGE_VERSION and
+// MAX_PREIMAGE_VERSION, and TestABIDriftPreimageVersionRange fails the build
+// if the two sides disagree. Adding an encoding means raising both together;
+// a writer that names a version the deployed registry does not know is
+// refused on-chain with InvalidPreimageVersion rather than stored (#609).
+const (
+	MinPreimageVersion uint32 = 1
+	MaxPreimageVersion uint32 = 4
+)
+
+// PreimageVersionNumber returns the numeric version the registry stores for an
+// encoding tag: 1 for assay-evidence-v1 … 4 for assay-evidence-v4. It accepts
+// the same spellings as NormalizePreimageVersion and refuses an unknown one, so
+// the number written on-chain is always derived from the tag that produced the
+// hash, never assumed (#609).
+func PreimageVersionNumber(version string) (uint32, error) {
+	enc, err := NormalizePreimageVersion(version)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(encodingRank[enc]), nil
+}
+
 // ErrUnknownPreimageVersion reports a request to render a report under an
 // encoding this package does not know. Guessing would produce bytes under
 // rules nobody specified, which is exactly what the version line exists to
@@ -155,8 +180,14 @@ type Params struct {
 	// network binding, which is reported as such rather than guessed.
 	Network      string `json:"network,omitempty"`
 	EvidenceHash string `json:"evidence_hash"`
-	ScannedAt    string `json:"scanned_at"`
-	Preimage     string `json:"preimage,omitempty"`
+	// PreimageVersion is the numeric encoding version (the N of
+	// assay-evidence-vN) of the preimage EvidenceHash was computed over. It is
+	// the registry's preimage_version argument: the contract stores what the
+	// writer names rather than stamping a constant, so this is set from the
+	// encoding that was actually rendered and nowhere else (#609).
+	PreimageVersion uint32 `json:"preimage_version"`
+	ScannedAt       string `json:"scanned_at"`
+	Preimage        string `json:"preimage,omitempty"`
 }
 
 // ErrInconsistent reports a report whose severity the contract would reject.
@@ -305,21 +336,25 @@ func FromReportAs(rep *mechanics.Report, version string) (Params, error) {
 
 	pre := renderPreimage(rep, enc)
 	sum := sha256.Sum256([]byte(pre))
+	// The version is read from the same tag the bytes were rendered under, so
+	// the pair (hash, version) cannot disagree.
+	versionNumber := uint32(encodingRank[enc])
 
 	checks := append([]string(nil), rep.CheckSet...)
 	sort.Strings(checks)
 
 	return Params{
-		Asset:        rep.Asset,
-		Severity:     sev,
-		SeverityName: rep.Severity.String(),
-		Flags:        flags,
-		Mechanics:    rep.MechanicNames,
-		Checks:       checks,
-		Network:      string(rep.Network),
-		EvidenceHash: hex.EncodeToString(sum[:]),
-		ScannedAt:    rep.ScannedAt.String(), // canonical whole-second UTC (issue #52)
-		Preimage:     pre,
+		Asset:           rep.Asset,
+		Severity:        sev,
+		SeverityName:    rep.Severity.String(),
+		Flags:           flags,
+		Mechanics:       rep.MechanicNames,
+		Checks:          checks,
+		Network:         string(rep.Network),
+		EvidenceHash:    hex.EncodeToString(sum[:]),
+		PreimageVersion: versionNumber,
+		ScannedAt:       rep.ScannedAt.String(), // canonical whole-second UTC (issue #52)
+		Preimage:        pre,
 	}, nil
 }
 

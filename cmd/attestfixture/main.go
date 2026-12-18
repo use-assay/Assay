@@ -12,10 +12,13 @@
 // and it keeps the e2e preimage under the v4 encoding rather than a fixture-only
 // v2 that no live scanner can produce.
 //
-// Output is the same three-field contract `assay attestation -raw` uses, plus
+// Output is the same four-field contract `assay attestation -raw` uses, plus
 // the asset first so a shell can bind each line to the address it attests:
 //
-//	CODE-ISSUER<TAB>SEVERITY<TAB>FLAGS<TAB>EVIDENCE_HASH
+//	CODE-ISSUER<TAB>SEVERITY<TAB>FLAGS<TAB>EVIDENCE_HASH<TAB>PREIMAGE_VERSION
+//
+// PREIMAGE_VERSION is the encoding the hash was computed under, which the
+// registry stores as given (#609).
 package main
 
 import (
@@ -63,8 +66,8 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "%s\t%d\t%d\t%s\n",
-		asset, params.Severity, params.Flags, params.EvidenceHash); err != nil {
+	if _, err := fmt.Fprintf(w, "%s\t%d\t%d\t%s\t%d\n",
+		asset, params.Severity, params.Flags, params.EvidenceHash, params.PreimageVersion); err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}
 	return nil

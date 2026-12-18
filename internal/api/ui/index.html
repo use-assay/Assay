@@ -151,6 +151,48 @@
                        color: var(--accent); margin: 0 0 .5rem; font-weight: 700; }
   .trustline-holder { font-family: ui-monospace, monospace; font-size: .8rem;
                       color: var(--muted); margin-top: .35rem; overflow-wrap: anywhere; }
+
+  /* Two modes: one asset, or every trustline an account holds. The tabs are
+     plain buttons so they wrap at 320px rather than overflowing. */
+  .modes { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 0 1.25rem;
+           border-bottom: 1px solid var(--line); }
+  .modes button { background: none; color: var(--muted); border: 0; border-radius: 0;
+                  border-bottom: 3px solid transparent; padding: .45rem .75rem; font-weight: 600; }
+  .modes button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+
+  /* Account exposure. Each held asset is its own answer: there is no
+     aggregate, and an undetermined or failed asset never looks like a clean
+     one. The state is spelled out in words as well as by border style, so it
+     does not depend on colour. */
+  .x-summary { margin: 1.5rem 0 .75rem; overflow-wrap: anywhere; }
+  .x-partial { color: var(--medium); font-weight: 600; }
+  ol.x-rows { list-style: none; padding: 0; margin: 0; }
+  .x-row { border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px;
+           padding: .75rem .9rem; margin-bottom: .6rem; background: var(--panel);
+           overflow-wrap: anywhere; }
+  .x-row.state-complete.sev-clear { border-left-color: var(--clear); }
+  .x-row.state-complete.sev-low { border-left-color: var(--low); }
+  .x-row.state-complete.sev-medium { border-left-color: var(--medium); }
+  .x-row.state-complete.sev-high { border-left-color: var(--high); }
+  .x-row.state-complete.sev-critical { border-left-color: var(--critical); }
+  .x-row.state-undetermined { border-style: dashed; border-color: var(--medium);
+                              border-left: 4px solid var(--medium); }
+  .x-row.state-failed { border-style: dashed; border-color: var(--critical);
+                        border-left: 4px solid var(--critical); }
+  .x-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem .75rem;
+            align-items: baseline; }
+  .x-asset { font-family: ui-monospace, monospace; font-weight: 600; }
+  .x-state { display: block; font-size: .8rem; font-weight: 700; margin-top: .3rem; }
+  .state-undetermined .x-state { color: var(--medium); }
+  .state-failed .x-state { color: var(--critical); }
+  .x-line { margin: .35rem 0 0; font-size: .9rem; }
+  .x-finding { margin-top: .5rem; padding-top: .45rem; border-top: 1px dashed var(--line); }
+  .x-footer { margin: .75rem 0 0; }
+  .x-footer button { margin-right: .6rem; }
+  .x-wait { border: 1px solid var(--medium); border-left: 4px solid var(--medium); border-radius: 6px;
+            padding: .7rem .9rem; background: var(--panel); margin-top: .75rem; }
+  .x-end { color: var(--muted); }
+  @media (max-width: 400px) { body { padding: 1.25rem .6rem; } }
 </style>
 </head>
 <body>
@@ -160,6 +202,12 @@
 
   <div id="compat" role="alert"></div>
 
+  <div class="modes" role="tablist" aria-label="What to check">
+    <button type="button" role="tab" id="tab-asset" aria-selected="true" aria-controls="asset-view">One asset</button>
+    <button type="button" role="tab" id="tab-account" aria-selected="false" aria-controls="account-view" tabindex="-1">Account exposure</button>
+  </div>
+
+  <section id="asset-view" role="tabpanel" aria-labelledby="tab-asset">
   <form id="f">
     <div class="field">
       <label for="asset">Asset (CODE-ISSUER)</label>
@@ -167,7 +215,7 @@
              placeholder="CODE-GISSUER…">
     </div>
     <div class="field">
-      <label for="holder">Your account <span class="optional">(optional — G… address, 56 characters)</span></label>
+      <label for="holder">Your account <span class="optional">(optional — G… or M… address)</span></label>
       <input id="holder" name="holder" spellcheck="false" autocomplete="off"
              placeholder="GADDRESS… (optional)">
     </div>
@@ -181,6 +229,21 @@
   </p>
 
   <div id="out" aria-live="polite"></div>
+  </section>
+
+  <section id="account-view" role="tabpanel" aria-labelledby="tab-account" hidden>
+  <form id="xf">
+    <div class="field">
+      <label for="account">Account (G… or M… address)</label>
+      <input id="account" name="account" spellcheck="false" autocomplete="off"
+             placeholder="GADDRESS…">
+    </div>
+    <button id="xgo" type="submit">Check exposure</button>
+  </form>
+  <p class="examples">Lists every asset the account holds, one row each: can that asset's
+    issuer freeze or claw back this account's balance? There is no overall score.</p>
+  <div id="xout" aria-live="polite"></div>
+  </section>
 
   <footer>
     Severity describes issuer <strong>capability</strong> only and is never adjusted
@@ -195,6 +258,14 @@ const input = document.getElementById('asset');
 const holderInput = document.getElementById('holder');
 const go = document.getElementById('go');
 const compat = document.getElementById('compat');
+const accountInput = document.getElementById('account');
+const xgo = document.getElementById('xgo');
+const xout = document.getElementById('xout');
+
+// ACCOUNT_RE is the client-side shape of an account the exposure view and the
+// holder field accept: a G… account or an M… muxed account. The server
+// validates the checksum; this only catches a mistyped shape early.
+const ACCOUNT_RE = /^(G[A-Z2-7]{55}|M[A-Z2-7]{68})$/;
 
 // EXPECTED_SCHEMA_VERSION is the report shape this page knows how to render.
 // It must equal mechanics.ReportSchemaVersion in the server that serves it;
@@ -326,6 +397,8 @@ function blockIncompatible(detail) {
   compat.replaceChildren(reloadPrompt(detail));
   go.disabled = true;
   input.disabled = true;
+  xgo.disabled = true;
+  accountInput.disabled = true;
 }
 
 // checkAPIVersion asks the server which report schema it emits before the user
@@ -358,6 +431,7 @@ function fmtTime(value) {
 // included when present so a deep link reproduces the full view.
 function setURL(asset, holder) {
   const url = new URL(window.location.href);
+  url.searchParams.delete('account');
   url.searchParams.set('asset', asset);
   if (holder) {
     url.searchParams.set('holder', holder);
@@ -374,9 +448,17 @@ document.getElementById('f').addEventListener('submit', e => { e.preventDefault(
 
 window.addEventListener('popstate', () => {
   const params = new URLSearchParams(window.location.search);
+  const account = params.get('account');
   const asset = params.get('asset');
   const holder = params.get('holder') || '';
-  if (asset) { input.value = asset; holderInput.value = holder; scan(); }
+  if (account) {
+    showMode('account');
+    accountInput.value = account;
+    exposure({ pushURL: false });
+  } else if (asset) {
+    showMode('asset');
+    input.value = asset; holderInput.value = holder; scan();
+  }
 });
 
 // holderInputError shows or clears an error message below the holder input.
@@ -404,9 +486,11 @@ async function scan() {
   if (!asset) return;
   const holder = holderInput.value.trim();
 
-  // Client-side shape check: G... 56 characters. The server is authoritative.
-  if (holder && !/^G[A-Z2-7]{55}$/.test(holder)) {
-    holderInputError('Must be a G… address (G followed by 55 uppercase letters and digits 2–7).');
+  // Client-side shape check: a G… account or an M… muxed account, the shapes
+  // the exposure view links here with. The server is authoritative.
+  if (holder && !ACCOUNT_RE.test(holder)) {
+    holderInputError('Must be a G… address (56 characters) or an M… muxed address (69 characters), ' +
+      'in uppercase letters and digits 2–7.');
     return;
   }
   holderInputError(null);
@@ -817,12 +901,361 @@ function transitionNode(t) {
   return box;
 }
 
+// ---------------------------------------------------------------------------
+// Modes. The page answers two questions: one asset (optionally for one
+// holder), or every asset one account holds. The URL names the mode, so a
+// link to either restores it: ?asset=&holder= or ?account=.
+// ---------------------------------------------------------------------------
+const tabs = { asset: document.getElementById('tab-asset'), account: document.getElementById('tab-account') };
+const views = { asset: document.getElementById('asset-view'), account: document.getElementById('account-view') };
+
+function showMode(mode) {
+  for (const m of ['asset', 'account']) {
+    const on = m === mode;
+    tabs[m].setAttribute('aria-selected', on ? 'true' : 'false');
+    tabs[m].tabIndex = on ? 0 : -1;
+    views[m].hidden = !on;
+  }
+}
+
+for (const m of ['asset', 'account']) {
+  tabs[m].addEventListener('click', () => showMode(m));
+  tabs[m].addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = m === 'asset' ? 'account' : 'asset';
+    showMode(next);
+    tabs[next].focus();
+    e.preventDefault();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Account exposure over GET /api/v1/exposure.
+//
+// Rules this view must keep, because it is where they are easiest to break:
+//  - No aggregate. Each held asset is rendered as its own answer; nothing here
+//    counts, sums or scores the rows. A portfolio number would be a claim the
+//    evidence does not support (TestExposureHasNoAggregateScore pins the API
+//    side; TestUIExposureRendersNoAggregate pins this one).
+//  - Undetermined is per asset. One asset whose source did not answer is shown
+//    as a floor, in words, and a scan that failed outright is shown as no
+//    answer at all; neither may look like a clean row.
+//  - A partial list is not a complete answer. Until the last page has loaded
+//    the summary says so.
+//  - A 429 is shown, with its wait, and the page is fetched again only after
+//    the wait has run out. Nothing retries silently.
+// ---------------------------------------------------------------------------
+let xController = null;
+let xToken = 0;
+let xTimer = null;
+let xState = null;
+
+function accountInputError(msg) {
+  let errEl = document.getElementById('account-error');
+  if (msg) {
+    accountInput.classList.add('input-error');
+    if (!errEl) {
+      errEl = el('p', 'input-error-msg');
+      errEl.id = 'account-error';
+      accountInput.parentNode.appendChild(errEl);
+    }
+    errEl.textContent = msg;
+  } else {
+    accountInput.classList.remove('input-error');
+    if (errEl) errEl.remove();
+  }
+}
+
+function setAccountURL(account) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('asset');
+  url.searchParams.delete('holder');
+  url.searchParams.set('account', account);
+  history.pushState({ account: account }, '', url);
+}
+
+function cancelExposure() {
+  if (xController) xController.abort();
+  xController = null;
+  if (xTimer) clearInterval(xTimer);
+  xTimer = null;
+}
+
+document.getElementById('xf').addEventListener('submit', e => { e.preventDefault(); exposure(); });
+
+async function exposure(opts) {
+  const pushURL = !opts || opts.pushURL !== false;
+  const account = accountInput.value.trim();
+  if (!account) return;
+  if (!ACCOUNT_RE.test(account)) {
+    accountInputError('Must be a G… address (56 characters) or an M… muxed address (69 characters), ' +
+      'in uppercase letters and digits 2–7.');
+    return;
+  }
+  accountInputError(null);
+  if (pushURL) setAccountURL(account);
+
+  // A new account supersedes everything the previous one had in flight,
+  // including a rate-limit countdown.
+  cancelExposure();
+  const token = ++xToken;
+
+  const summary = el('p', 'x-summary');
+  const list = el('ol', 'x-rows');
+  list.setAttribute('aria-label', 'Assets held by ' + account);
+  const footer = el('div', 'x-footer');
+  xState = { account: account, token: token, shown: 0, total: null, limit: null,
+             summary: summary, list: list, footer: footer, started: false };
+  xout.replaceChildren(note('Loading the first page…'));
+  await loadExposurePage(token, null);
+}
+
+// retryAfterSeconds reads the server's wait. Retry-After is whole seconds on
+// this API; an HTTP-date is accepted too. A missing or unreadable value waits
+// a conservative default rather than retrying at once.
+function retryAfterSeconds(header) {
+  const raw = header ? String(header).trim() : '';
+  if (/^[0-9]+$/.test(raw)) return Math.max(1, parseInt(raw, 10));
+  const when = raw ? Date.parse(raw) : NaN;
+  if (!isNaN(when)) return Math.max(1, Math.ceil((when - Date.now()) / 1000));
+  return 5;
+}
+
+// exposureTarget is where a status or error for the page being fetched goes:
+// the whole view for the first page, the footer for a later one, so the rows
+// already shown are never thrown away.
+function exposureTarget() {
+  return xState && xState.started ? xState.footer : xout;
+}
+
+async function loadExposurePage(token, cursor) {
+  if (!xState || token !== xToken) return;
+  xController = new AbortController();
+  xgo.disabled = true;
+  let url = '/api/v1/exposure?account=' + encodeURIComponent(xState.account);
+  if (cursor !== null) url += '&cursor=' + encodeURIComponent(String(cursor));
+  if (xState.limit) url += '&limit=' + encodeURIComponent(String(xState.limit));
+  if (xState.started) xState.footer.replaceChildren(note('Loading the next page…'));
+  try {
+    const r = await fetch(url, { signal: xController.signal });
+    if (token !== xToken) return;
+    const text = await r.text();
+    if (token !== xToken) return;
+    let body = null;
+    try { body = JSON.parse(text); } catch (_) { }
+
+    if (r.status === 429) {
+      waitThenRetry(token, cursor, retryAfterSeconds(r.headers.get('Retry-After')),
+        body && body.error ? body.error : '');
+      return;
+    }
+    if (!r.ok) {
+      if (r.status === 400 && body && body.code === 'invalid_holder') {
+        accountInputError(body.error || 'Invalid account address.');
+        xout.replaceChildren();
+        return;
+      }
+      let detail = (body && body.error) ? body.error :
+        'HTTP ' + r.status + (text ? ': ' + text.trim().slice(0, 200) : '');
+      if (r.status === 404) detail = 'This account does not exist on the ledger, so it holds nothing.';
+      exposureFailed(token, cursor, r.status === 404 ? 'Account not found.' : 'Could not load exposure.', detail);
+      return;
+    }
+    if (!body || !Array.isArray(body.assets)) {
+      exposureFailed(token, cursor, 'Request failed.', 'The response was not an exposure page.');
+      return;
+    }
+    renderExposurePage(body);
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    if (token !== xToken) return;
+    exposureFailed(token, cursor, 'Request failed.', err.message);
+  } finally {
+    if (token === xToken && !xTimer) xgo.disabled = incompatible;
+  }
+}
+
+function exposureFailed(token, cursor, title, detail) {
+  const box = errorBox(title, detail, 'This is not a safety result. Assay reports only what it fetched.');
+  if (xState && xState.started) {
+    // A later page failed: the rows above stand, and the list is still
+    // partial. Offer the same page again rather than skipping it.
+    const again = el('button', null, 'Try this page again');
+    again.type = 'button';
+    again.addEventListener('click', () => loadExposurePage(token, cursor));
+    box.append(again);
+    xState.footer.replaceChildren(box);
+    setSummary(true);
+    return;
+  }
+  xout.replaceChildren(box);
+}
+
+// waitThenRetry shows the server's requested wait and counts it down, then
+// fetches the same page again. It is visible the whole time: a reader sees
+// that the list is waiting and why, instead of a spinner that never ends.
+function waitThenRetry(token, cursor, seconds, serverMsg) {
+  let left = seconds;
+  const box = el('div', 'x-wait');
+  box.setAttribute('role', 'status');
+  box.append(el('strong', null, 'Rate limited.'));
+  box.append(document.createTextNode(' The server asked to wait ' + seconds +
+    ' second' + (seconds === 1 ? '' : 's') + ' before the next request' +
+    (serverMsg ? ' (' + String(serverMsg) + ')' : '') + '.'));
+  const count = el('p', 'note x-countdown');
+  const tick = () => {
+    count.textContent = left > 0
+      ? 'Loading this page again in ' + left + 's…'
+      : 'Loading this page again…';
+  };
+  tick();
+  box.append(count);
+  exposureTarget().replaceChildren(box);
+  xgo.disabled = false;
+  if (xTimer) clearInterval(xTimer);
+  xTimer = setInterval(() => {
+    if (token !== xToken) { clearInterval(xTimer); xTimer = null; return; }
+    left -= 1;
+    tick();
+    if (left <= 0) {
+      clearInterval(xTimer);
+      xTimer = null;
+      loadExposurePage(token, cursor);
+    }
+  }, 1000);
+}
+
+function assetID(a) {
+  if (!a) return 'unknown asset';
+  if (typeof a === 'string') return a;
+  return String(a.code || '?') + '-' + String(a.issuer || '?');
+}
+
+function setSummary(partial) {
+  const s = xState;
+  s.summary.replaceChildren();
+  s.summary.append(el('strong', null, 'Account ' + s.account));
+  if (s.total === 0) {
+    s.summary.append(document.createTextNode(' holds no credit trustlines, so no issuer can ' +
+      'freeze or claw back an asset balance it holds.'));
+    return;
+  }
+  s.summary.append(document.createTextNode(' holds ' + s.total + ' credit trustline' +
+    (s.total === 1 ? '' : 's') + '. Showing ' + s.shown + ' of ' + s.total +
+    '. Each asset below is its own answer; they are not combined into a score.'));
+  if (partial) {
+    s.summary.append(el('br'));
+    s.summary.append(el('span', 'x-partial',
+      'This list is partial: assets not yet loaded have not been checked.'));
+  }
+}
+
+function renderExposurePage(body) {
+  const s = xState;
+  if (!s.started) {
+    s.started = true;
+    xout.replaceChildren(s.summary, s.list, s.footer);
+  }
+  if (typeof body.total === 'number') s.total = body.total;
+  if (typeof body.limit === 'number' && body.limit > 0) s.limit = body.limit;
+
+  for (const a of body.assets) s.list.append(exposureRow(a, s.account));
+  s.shown += body.assets.length;
+
+  const more = body.next_cursor !== undefined && body.next_cursor !== null;
+  setSummary(more);
+  if (more) {
+    const btn = el('button', null, 'Load more');
+    btn.type = 'button';
+    btn.id = 'x-more';
+    btn.addEventListener('click', () => loadExposurePage(s.token, body.next_cursor));
+    s.footer.replaceChildren(btn);
+  } else if (s.total === 0) {
+    s.footer.replaceChildren();
+  } else {
+    s.footer.replaceChildren(el('p', 'x-end', 'End of list: every trustline this account holds has been shown.'));
+  }
+}
+
+// exposureRow renders one held asset. Its state is decided before anything is
+// drawn, and every ambiguity resolves toward the caveat:
+//   failed        the scan did not run to an answer (reason set, no finding)
+//   undetermined  a check did not complete: the severity shown is a floor
+//   complete      every check answered
+function exposureRow(a, account) {
+  const id = assetID(a.asset);
+  const checks = Array.isArray(a.undetermined_checks)
+    ? a.undetermined_checks.filter(c => typeof c === 'string' && c.trim() !== '') : [];
+  const failed = !a.finding && (typeof a.reason === 'string' && a.reason !== '');
+  const undetermined = failed || a.undetermined === true || checks.length > 0 || !a.finding;
+  const state = failed ? 'failed' : (undetermined ? 'undetermined' : 'complete');
+
+  const li = el('li', 'x-row state-' + state + ' ' + sevClass(a.severity));
+  li.dataset.state = state;
+
+  const head = el('div', 'x-head');
+  const link = el('a', 'x-asset', id);
+  const target = new URL(window.location.pathname, window.location.origin);
+  target.searchParams.set('asset', id);
+  target.searchParams.set('holder', account);
+  link.href = target.pathname + target.search;
+  link.setAttribute('aria-label', 'Open ' + id + ' for this account');
+  head.append(link);
+  head.append(el('span', 'badge ' + sevClass(a.severity), String(a.severity)));
+  li.append(head);
+
+  if (state === 'failed') {
+    li.append(el('span', 'x-state', 'Scan failed — no answer for this asset'));
+    li.append(el('p', 'x-line', 'Reason: ' + String(a.reason)));
+    li.append(el('p', 'x-line', 'This is not a clean result: nothing was established about this ' +
+      'asset, so do not read it as safe.'));
+    return li;
+  }
+
+  if (state === 'undetermined') {
+    li.append(el('span', 'x-state', 'Undetermined — the severity shown is a floor'));
+    const could = checks.length
+      ? 'Could not complete: ' + checks.map(checkLabel).join('; ') + '.'
+      : 'Could not complete: an unnamed check — the server did not name the check that failed.';
+    li.append(el('p', 'x-line', could));
+    li.append(el('p', 'x-line', 'The severity shown is a floor, not an answer: the issuer can do at ' +
+      'least this much, and a check that did not complete could only add to it.'));
+  } else {
+    li.append(el('span', 'x-state', 'Complete'));
+  }
+
+  li.append(el('p', 'x-line', 'Issuer capability: ' + String(a.severity) +
+    (SEV_NOTE[a.severity] ? ' — ' + SEV_NOTE[a.severity] : '')));
+
+  if (a.finding) {
+    const f = a.finding;
+    const box = el('div', 'x-finding');
+    const fh = el('div', 'x-head');
+    fh.append(el('span', 'title', 'Your trustline: ' + String(f.title || 'holder trustline')));
+    fh.append(el('span', 'badge ' + sevClass(f.severity), String(f.severity)));
+    box.append(fh);
+    if (f.reasoning) box.append(el('p', 'x-line', f.reasoning));
+    li.append(box);
+  } else {
+    li.append(el('p', 'x-line', 'No trustline finding was returned for this asset.'));
+  }
+  return li;
+}
+
 (async function init() {
   await checkAPIVersion();
   const params = new URLSearchParams(window.location.search);
+  const account = params.get('account');
   const asset = params.get('asset');
   const holder = params.get('holder') || '';
-  if (asset && !incompatible) { input.value = asset; holderInput.value = holder; scan(); }
+  if (incompatible) return;
+  if (account) {
+    showMode('account');
+    accountInput.value = account;
+    exposure({ pushURL: false });
+  } else if (asset) {
+    input.value = asset; holderInput.value = holder; scan();
+  }
 })();
 </script>
 </body>

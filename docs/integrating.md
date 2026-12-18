@@ -417,6 +417,14 @@ If the hashes differ, it reports the specific disagreeing field and exits non-ze
 
 `assay attestation -preimage` prints the exact bytes hashed, so the check can be reimplemented in any language. The encoding is specified in [contract-interface.md](contract-interface.md).
 
+Render the evidence under the encoding the attestation names: `Safety.preimage_version`
+is the N of `assay-evidence-vN` the hash was computed under. From interface
+version 6 the writer supplies it and the registry stores it as given
+([#609](https://github.com/use-assay/Assay/issues/609)). Entries written by a
+version 3–5 registry read `4` whatever encoding produced them, so for those a
+mismatch under v4 is worth retrying under v1–v3 (`assay verify-preimage
+-version`) before concluding the hash is wrong.
+
 This is the two-command sketch. [verifying.md](verifying.md) is the full
 procedure: deriving the address for the network, reading the attestation, the
 `undetermined` scan that makes verification impossible rather than failed, and

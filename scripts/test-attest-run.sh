@@ -69,7 +69,7 @@ field() {
 }
 
 # --- attested ---------------------------------------------------------------
-ASSAY_OUT=$'2\t18\t'"$HASH" ASSAY_RC=0 run attested --asset "$ASSET"
+ASSAY_OUT=$'2\t18\t'"$HASH"$'\t3' ASSAY_RC=0 run attested --asset "$ASSET"
 [ "$RC" = 0 ] || fail "attested: exit $RC, want 0: $OUT"
 [ "$(field "$TMP/attested.json" 'r["schema"]')" = "assay-attestation-run-v1" ] || fail "attested: schema"
 [ "$(field "$TMP/attested.json" 'len(r["entries"])')" = 1 ] || fail "attested: want one entry"
@@ -77,8 +77,18 @@ ASSAY_OUT=$'2\t18\t'"$HASH" ASSAY_RC=0 run attested --asset "$ASSET"
 [ "$(field "$TMP/attested.json" 'r["entries"][0]["tx_hash"]')" = "$TXHASH" ] || fail "attested: tx_hash"
 [ "$(field "$TMP/attested.json" 'r["entries"][0]["sac"]')" = "$SAC" ] || fail "attested: sac"
 [ "$(field "$TMP/attested.json" 'r["entries"][0]["severity"]')" = 2 ] || fail "attested: severity"
-grep -q -- "--asset $SAC --severity 2 --flags 18 --evidence_hash $HASH" "$INVOKE_LOG" || fail "attested: submitted the wrong arguments: $(cat "$INVOKE_LOG")"
-echo "ok   attested: record with tx_hash, submitted the derived arguments"
+[ "$(field "$TMP/attested.json" 'r["entries"][0]["preimage_version"]')" = 3 ] || fail "attested: preimage_version"
+grep -q -- "--asset $SAC --severity 2 --flags 18 --evidence_hash $HASH --preimage_version 3" "$INVOKE_LOG" || fail "attested: submitted the wrong arguments: $(cat "$INVOKE_LOG")"
+echo "ok   attested: record with tx_hash, submitted the derived arguments and preimage version"
+
+# --- no preimage version from the scanner: refuse to guess one (#609) --------
+ASSAY_OUT=$'2\t18\t'"$HASH" ASSAY_RC=0 run noversion --asset "$ASSET"
+[ "$RC" = 2 ] || fail "no version: exit $RC, want 2"
+[ "$(field "$TMP/noversion.json" 'r["entries"][0]["status"]')" = errored ] || fail "no version: status"
+field "$TMP/noversion.json" 'r["entries"][0]["reason"]' | grep -q 'no preimage version' || fail "no version: reason"
+[ "$(field "$TMP/noversion.json" '"preimage_version" in r["entries"][0]')" = False ] || fail "no version: recorded a version"
+[ ! -s "$INVOKE_LOG" ] || fail "no version: submitted with a guessed version"
+echo "ok   no version: errored, nothing submitted"
 
 # --- refused, verbatim, nothing submitted ------------------------------------
 REASON='assay: attestation: attest: scan is undetermined, so there is nothing to attest: reputation could not complete'
@@ -103,7 +113,7 @@ ASSAY_ERR='assay: horizon: get /assets: dial tcp: i/o timeout' ASSAY_RC=69 run s
 echo "ok   scan error: errored, nothing submitted"
 
 # --- errored at submission ----------------------------------------------------
-ASSAY_OUT=$'4\t48\t'"$HASH" ASSAY_RC=0 INVOKE_RC=1 run submiterr --asset "$ASSET"
+ASSAY_OUT=$'4\t48\t'"$HASH"$'\t4' ASSAY_RC=0 INVOKE_RC=1 run submiterr --asset "$ASSET"
 [ "$RC" = 2 ] || fail "submit error: exit $RC, want 2"
 [ "$(field "$TMP/submiterr.json" 'r["entries"][0]["status"]')" = errored ] || fail "submit error: status"
 field "$TMP/submiterr.json" 'r["entries"][0]["reason"]' | grep -q 'Error(Contract, #3)' || fail "submit error: reason lost"

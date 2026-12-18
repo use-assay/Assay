@@ -46,8 +46,11 @@ func TestRunPrintsOneTabSeparatedLine(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	fields := strings.Split(strings.TrimRight(out.String(), "\n"), "\t")
-	if len(fields) != 4 {
-		t.Fatalf("output has %d fields, want 4: %q", len(fields), out.String())
+	if len(fields) != 5 {
+		t.Fatalf("output has %d fields, want 5: %q", len(fields), out.String())
+	}
+	if fields[4] != "4" {
+		t.Errorf("preimage_version = %q, want 4 (the fixture is bound like a live scan)", fields[4])
 	}
 	if fields[0] != "AQUA-GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA" {
 		t.Errorf("asset = %q", fields[0])

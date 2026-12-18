@@ -224,3 +224,67 @@ StellarExpert, an issuer domain, testnet or pubnet; the only external traffic
 is the one-time setup of the quickstart image and the `stellar` CLI. The CI job
 runs on PRs touching contracts, `internal/attest`, the mechanism fixtures,
 `cmd/attestfixture`, the script or the Makefile.
+
+The standalone run also asserts that `get_safety` returns the
+`preimage_version` the writer submitted (#609): the registry stores the
+encoding the hash was computed under, never a constant of its own.
+
+## Browser end-to-end tests
+
+`ui_test.go` checks the page's source: forbidden HTML sinks, the wording a
+degraded scan must carry. It cannot see a render that throws, a state shown
+with the wrong words, a missing floor marker, or a layout that breaks. The
+browser suite in [`e2e/ui`](../e2e/ui) does (#612). It starts the real binary
+as `assay serve -replay` on the recording in
+[`internal/api/testdata/e2e/replay`](../internal/api/testdata/e2e/README.md) and
+drives the page in headless Chromium with Playwright, asserting visible text
+and roles rather than CSS. It covers:
+
+- one asset: clear, high, critical by reputation, undetermined (the floor
+  panel and the floor marker on the severity card), not found, the history
+  panel after two scans, and the `?asset=&holder=` deep link;
+- account exposure (#610): paging to the last page, complete, undetermined
+  and failed rows, the absence of any aggregate, a 429 shown with its
+  countdown and the page loading after it, a 320px viewport, and the
+  `?account=` deep link;
+- an [axe-core](https://github.com/dequelabs/axe-core) WCAG 2.1 A/AA check on
+  every state, and a failure on any uncaught page error.
+
+Run it locally (Node 20 or later):
+
+```sh
+make e2e-ui
+```
+
+That builds `./assay`, runs `npm ci` in `e2e/ui` (Playwright and axe-core are
+pinned by `package-lock.json`), downloads the Chromium build that Playwright
+version pins, and runs the suite. After those installs nothing reaches the
+network: the replayer has no inner transport, so an unrecorded upstream
+request is an error the scan reports. To iterate on one test, run
+`npx playwright test -g "undetermined"` in `e2e/ui` after `make build`.
+
+A failed test leaves a screenshot and a trace under `e2e/ui/test-results/`
+(`npx playwright show-trace <trace.zip>`); CI uploads the directory as the
+`e2e-ui-results` artifact. The CI job (`.github/workflows/e2e-ui.yml`) runs on
+changes to `internal/api`, `internal/replay`, `cmd/assay`, `e2e/ui` or the
+workflow.
+
+Changing what the page renders for a state means changing the test that pins
+it, which is the point. Re-recording the replay is `make record-e2e-replay`;
+the script refuses a recording that no longer reproduces every state, and the
+recording's README lists the few entries that are constructed rather than
+recorded.
+
+## Sequence fuzzing the registry contract
+
+The registry's Rust tests cover each entrypoint alone. `assay-contracts/fuzz`
+drives random *sequences* of writes, admin transfers, time advances and gate
+reads against one registry and checks the fail-closed invariants after every
+step against a reference model (#611). The invariants, how to run it, and how a
+crash becomes a committed regression input are in
+[`assay-contracts/fuzz/README.md`](../assay-contracts/fuzz/README.md).
+
+```sh
+make contract-fuzz                       # replay regressions, then fuzz 60s
+cd assay-contracts/fuzz && cargo test    # regressions only, stable toolchain
+```

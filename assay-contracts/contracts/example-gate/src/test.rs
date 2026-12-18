@@ -48,6 +48,11 @@ fn hash(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &[3u8; 32])
 }
 
+/// The encoding every Go scan report is written under today
+/// (`assay-evidence-v4`). The registry stores whatever version the writer
+/// names (#609); the tests that are not about the version name this one.
+const PREIMAGE_V4: u32 = 4;
+
 /// The failure this whole design exists to prevent: an asset nobody scanned
 /// must not be admitted just because there is no bad news about it.
 #[test]
@@ -70,7 +75,7 @@ fn clean_asset_is_admitted_and_credited() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert!(f.gate.would_admit(&asset));
     f.gate.deposit(&asset, &user, &100);
@@ -90,6 +95,7 @@ fn confiscation_capable_asset_is_refused() {
         &SEVERITY_HIGH,
         &(MECH_AUTH_REVOCABLE | MECH_CLAWBACK_ENABLED),
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
 
     assert!(!f.gate.would_admit(&asset));
@@ -110,6 +116,7 @@ fn freeze_capable_asset_is_refused_even_though_severity_is_medium() {
         &SEVERITY_MEDIUM,
         &MECH_AUTH_REVOCABLE,
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
 
     assert!(f.registry.is_safe(&asset, &SEVERITY_MEDIUM, &0));
@@ -122,7 +129,7 @@ fn stale_attestation_is_refused() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert!(f.gate.would_admit(&asset));
 
@@ -148,7 +155,7 @@ fn attestation_freshness_boundary_exact_and_plus_one() {
     let user = Address::generate(&f.env);
     // Attestation created at ledger timestamp 1_000_000
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     // Case 1: Exactly on the boundary (attested_at + MAX_ATTESTATION_AGE, +86400s).
     // Age is exactly MAX_ATTESTATION_AGE: now - attested_at == 86400 <= 86400, so admitted.
@@ -181,7 +188,7 @@ fn re_attestation_can_revoke_admission() {
     let f = setup();
     let asset = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
     assert!(f.gate.would_admit(&asset));
 
     f.registry.attest(
@@ -189,6 +196,7 @@ fn re_attestation_can_revoke_admission() {
         &SEVERITY_HIGH,
         &(MECH_AUTH_REVOCABLE | MECH_CLAWBACK_ENABLED),
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
     assert!(!f.gate.would_admit(&asset));
 }
@@ -208,6 +216,7 @@ fn critical_by_reputation_without_capability_bits_is_refused() {
         &SEVERITY_CRITICAL,
         &((1 << 4) | (1 << 5)),
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
 
     assert!(!f.gate.would_admit(&asset));
@@ -223,7 +232,7 @@ fn severity_above_ceiling_is_refused() {
     let f = setup();
     let asset = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CRITICAL, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CRITICAL, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert!(!f.gate.would_admit(&asset));
     assert_eq!(
@@ -252,22 +261,29 @@ fn fail_closed_every_non_affirmative_state_refused_without_freshness() {
     let clean = Address::generate(&f.env);
 
     // No re-attestation of `clean`: it stays the only admitted asset.
-    f.registry
-        .attest(&critical, &SEVERITY_CRITICAL, &0, &hash(&f.env));
+    f.registry.attest(
+        &critical,
+        &SEVERITY_CRITICAL,
+        &0,
+        &hash(&f.env),
+        &PREIMAGE_V4,
+    );
     f.registry.attest(
         &confiscatable,
         &SEVERITY_HIGH,
         &MECH_CLAWBACK_ENABLED,
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
     f.registry.attest(
         &freezable,
         &SEVERITY_MEDIUM,
         &MECH_AUTH_REVOCABLE,
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
     f.registry
-        .attest(&clean, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&clean, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert!(!f.gate.would_admit(&unattested));
     assert_eq!(
@@ -302,7 +318,7 @@ fn admission_returns_ok_for_admitted_asset() {
     let f = setup();
     let asset = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert_eq!(f.gate.try_admission(&asset), Ok(Ok(())));
     assert!(f.gate.would_admit(&asset));
@@ -322,7 +338,7 @@ fn admission_returns_attestation_stale() {
     let f = setup();
     let asset = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     f.env
         .ledger()
@@ -340,7 +356,7 @@ fn admission_returns_severity_too_high() {
     let f = setup();
     let asset = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CRITICAL, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CRITICAL, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert_eq!(
         f.gate.try_admission(&asset),
@@ -360,6 +376,7 @@ fn admission_returns_issuer_can_take_it() {
         &SEVERITY_MEDIUM,
         &MECH_AUTH_REVOCABLE,
         &hash(&f.env),
+        &PREIMAGE_V4,
     );
 
     assert_eq!(
@@ -404,7 +421,7 @@ fn deposit_refuses_zero_amount() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert_eq!(
         f.gate.try_deposit(&asset, &user, &0),
@@ -419,7 +436,7 @@ fn deposit_refuses_negative_amount() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert_eq!(
         f.gate.try_deposit(&asset, &user, &-1),
@@ -438,7 +455,7 @@ fn deposit_refuses_overflow_rather_than_panicking() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     // Deposit MAX - 10 first
     f.gate.deposit(&asset, &user, &(i128::MAX - 10));
@@ -470,7 +487,7 @@ fn deposit_is_bookkeeping_only_and_increments_internal_balance() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     assert_eq!(f.gate.balance(&asset, &user), 0);
     f.gate.deposit(&asset, &user, &50);
@@ -520,7 +537,7 @@ fn deposit_extends_ttl_to_network_max() {
     let asset = Address::generate(&f.env);
     let user = Address::generate(&f.env);
     f.registry
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&f.env), &PREIMAGE_V4);
 
     f.gate.deposit(&asset, &user, &100);
 

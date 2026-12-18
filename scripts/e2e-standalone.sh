@@ -171,7 +171,7 @@ cat >"$TMP/check_safety.py" <<'PY'
 import json
 import sys
 
-want_sev, want_flags, want_hash, sac = sys.argv[1:5]
+want_sev, want_flags, want_hash, sac, want_version = sys.argv[1:6]
 safety = json.load(sys.stdin)
 if safety is None:
     raise SystemExit(f"get_safety({sac}) = None; expected an attestation")
@@ -194,13 +194,18 @@ if got != want_hash.lower():
 
 if int(safety.get("attested_at", 0)) <= 0:
     raise SystemExit(f"get_safety({sac}).attested_at is not a ledger timestamp")
+
+# The stored encoding is the one the writer named, not a contract constant
+# (#609): a verifier re-renders the evidence under exactly this version.
+if int(safety["preimage_version"]) != int(want_version):
+    raise SystemExit(f"get_safety({sac}).preimage_version = {safety['preimage_version']}, want {want_version}")
 PY
 
 assert_safety() {
-  local sac=$1 want_sev=$2 want_flags=$3 want_hash=$4
+  local sac=$1 want_sev=$2 want_flags=$3 want_hash=$4 want_version=$5
   invoke_read "$REGISTRY" get_safety --asset "$sac" |
-    python3 "$TMP/check_safety.py" "$want_sev" "$want_flags" "$want_hash" "$sac"
-  log "ok: get_safety($sac) = severity $want_sev, flags $want_flags, matching evidence_hash"
+    python3 "$TMP/check_safety.py" "$want_sev" "$want_flags" "$want_hash" "$sac" "$want_version"
+  log "ok: get_safety($sac) = severity $want_sev, flags $want_flags, matching evidence_hash, preimage v$want_version"
 }
 
 # The three subjects the issue names, with the values pinned in
@@ -218,7 +223,7 @@ for entry in "${SUBJECTS[@]}"; do
   IFS=: read -r subject label want_sev want_flags <<<"$entry"
   line=$("$TMP/attestfixture" -fixtures "$FIXTURES" -subject "$subject" \
     -network "$NETWORK_PASSPHRASE")
-  IFS=$'\t' read -r asset got_sev got_flags evidence_hash <<<"$line"
+  IFS=$'\t' read -r asset got_sev got_flags evidence_hash preimage_version <<<"$line"
 
   [ "$got_sev" = "$want_sev" ] ||
     fail "$subject: derived severity $got_sev, want $want_sev"
@@ -232,9 +237,9 @@ for entry in "${SUBJECTS[@]}"; do
   stellar contract invoke --id "$REGISTRY" --source-account "$SOURCE" \
     "${NETWORK_ARGS[@]}" -- attest \
     --asset "$sac" --severity "$got_sev" --flags "$got_flags" \
-    --evidence_hash "$evidence_hash" >/dev/null
+    --evidence_hash "$evidence_hash" --preimage_version "$preimage_version" >/dev/null
 
-  assert_safety "$sac" "$got_sev" "$got_flags" "$evidence_hash"
+  assert_safety "$sac" "$got_sev" "$got_flags" "$evidence_hash" "$preimage_version"
 done
 
 CLEAR=${SACS[clear]}

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["contracts/*", "crates/*"]
-exclude = ["scratch/quorum-budget"]
+exclude = ["scratch/quorum-budget", "fuzz"]
 
 [workspace.package]
 version = "0.1.0"

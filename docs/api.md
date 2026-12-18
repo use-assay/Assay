@@ -619,6 +619,20 @@ Serves the single-file UI: one embedded HTML page over the same API, for a
 human with a browser. It is not a client-generator target and carries no
 contract beyond being HTML; the API endpoints above are the interface.
 
+The page has two modes, each restorable from its URL:
+
+- **One asset**, `/?asset=CODE-ISSUER` (optionally `&holder=G…|M…`): the scan,
+  its attestation arguments and its observation history.
+- **Account exposure**, `/?account=G…|M…`: every asset the account holds, one
+  row each, over `GET /api/v1/exposure`. Pages load with "Load more" until
+  `next_cursor` is absent; until then the page says the list is partial. A
+  `429` is shown with its `Retry-After` wait counting down, and the page is
+  requested again only after it. Undetermined assets (a check did not
+  complete: the severity is a floor) and failed ones (no answer at all) are
+  labelled as such, never as complete. Each row links to the one-asset view
+  with `?asset=&holder=`. Like the endpoint, the view renders no aggregate,
+  count of safe assets or portfolio score.
+
 Status codes:
 
 - `200 OK`: the HTML page. Any other path is a `404`.

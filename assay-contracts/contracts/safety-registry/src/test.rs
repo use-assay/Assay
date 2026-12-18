@@ -41,6 +41,11 @@ fn hash(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &[7u8; 32])
 }
 
+/// The encoding every Go scan report is written under today
+/// (`assay-evidence-v4`). The registry stores whatever version the writer
+/// names (#609); the tests that are not about the version name this one.
+const PREIMAGE_V4: u32 = 4;
+
 #[test]
 fn unattested_asset_returns_none() {
     let (env, client, _) = setup();
@@ -66,7 +71,13 @@ fn attest_then_read_roundtrips() {
     let asset = Address::generate(&env);
     env.ledger().set_timestamp(1_000);
 
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     let got = client.get_safety(&asset).expect("attestation should exist");
     assert_eq!(got.severity, SEVERITY_MEDIUM);
@@ -81,7 +92,13 @@ fn gate_admits_within_threshold_and_blocks_above() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     assert!(client.is_safe(&asset, &SEVERITY_MEDIUM, &0));
     assert!(client.is_safe(&asset, &SEVERITY_HIGH, &0));
@@ -95,7 +112,7 @@ fn stale_attestation_fails_closed() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.is_safe(&asset, &SEVERITY_MEDIUM, &600));
 
     env.ledger().set_timestamp(1_000 + 601);
@@ -115,7 +132,7 @@ fn zero_max_age_disables_freshness_across_registry_gates() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     env.ledger().set_timestamp(1_601);
 
     assert!(client.is_safe(&asset, &SEVERITY_CLEAR, &0));
@@ -134,7 +151,7 @@ fn attestation_from_the_future_does_not_underflow() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(5_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     env.ledger().set_timestamp(1_000);
 
     assert!(client.is_safe(&asset, &SEVERITY_MEDIUM, &600));
@@ -153,6 +170,7 @@ fn attest_rejects_clawback_below_high() {
             &SEVERITY_MEDIUM,
             &MECH_CLAWBACK_ENABLED,
             &hash(&env),
+            &PREIMAGE_V4,
         )
         .expect_err("clawback below high must be rejected");
 
@@ -165,7 +183,13 @@ fn attest_rejects_out_of_range_severity() {
     let asset = Address::generate(&env);
 
     let err = client
-        .try_attest(&asset, &(SEVERITY_CRITICAL + 1), &0, &hash(&env))
+        .try_attest(
+            &asset,
+            &(SEVERITY_CRITICAL + 1),
+            &0,
+            &hash(&env),
+            &PREIMAGE_V4,
+        )
         .expect_err("severity above critical must be rejected");
 
     assert_eq!(err, Ok(Error::InvalidSeverity));
@@ -184,7 +208,13 @@ fn attest_rejects_the_registrys_own_address() {
     let (env, client, _) = setup();
 
     let err = client
-        .try_attest(&client.address.clone(), &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(
+            &client.address.clone(),
+            &SEVERITY_CLEAR,
+            &0,
+            &hash(&env),
+            &PREIMAGE_V4,
+        )
         .expect_err("the registry must not attest itself");
 
     assert_eq!(err, Ok(Error::InvalidAsset));
@@ -204,7 +234,7 @@ fn attest_rejects_the_admin_address() {
     let (env, client, admin) = setup();
 
     let err = client
-        .try_attest(&admin, &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(&admin, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4)
         .expect_err("the admin address is not an asset");
 
     assert_eq!(err, Ok(Error::InvalidAsset));
@@ -226,7 +256,13 @@ fn attest_rejects_a_non_contract_address() {
     );
 
     let err = client
-        .try_attest(&issuer_account, &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(
+            &issuer_account,
+            &SEVERITY_CLEAR,
+            &0,
+            &hash(&env),
+            &PREIMAGE_V4,
+        )
         .expect_err("an account address can never be a Stellar Asset Contract");
 
     assert_eq!(err, Ok(Error::InvalidAsset));
@@ -297,6 +333,7 @@ fn gate_blocks_confiscation_below_high_threshold() {
         &SEVERITY_HIGH,
         &(MECH_CLAWBACK_ENABLED | MECH_AUTH_REVOCABLE),
         &hash(&env),
+        &PREIMAGE_V4,
     );
 
     assert!(!client.is_safe(&asset, &SEVERITY_MEDIUM, &0));
@@ -331,7 +368,13 @@ fn masked_gate_admits_when_no_forbidden_bit_is_set() {
     let asset = Address::generate(&env);
 
     // Freeze-capable but not confiscation-capable.
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     // A policy that only refuses confiscation admits this asset.
     assert!(client.is_safe_masked(&asset, &POLICY_MASK_CONFISCATION_ONLY, &0));
@@ -349,6 +392,7 @@ fn masked_gate_blocks_confiscation_capable_asset() {
         &SEVERITY_HIGH,
         &(MECH_AUTH_REVOCABLE | MECH_CLAWBACK_ENABLED),
         &hash(&env),
+        &PREIMAGE_V4,
     );
 
     assert!(!client.is_safe_masked(&asset, &POLICY_MASK_CONFISCATION_ONLY, &0));
@@ -362,11 +406,17 @@ fn masked_gate_all_bits_blocks_any_attested_flag() {
     let dirty = Address::generate(&env);
 
     // Zero flags: an all-bits mask admits it (no forbidden bit is set).
-    client.attest(&clean, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&clean, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.is_safe_masked(&clean, &u32::MAX, &0));
 
     // Any flag set: an all-bits mask refuses it.
-    client.attest(&dirty, &SEVERITY_LOW, &MECH_AUTH_REQUIRED, &hash(&env));
+    client.attest(
+        &dirty,
+        &SEVERITY_LOW,
+        &MECH_AUTH_REQUIRED,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     assert!(!client.is_safe_masked(&dirty, &u32::MAX, &0));
 }
 
@@ -376,7 +426,7 @@ fn masked_gate_stale_attestation_fails_closed() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.is_safe_masked(&asset, &POLICY_MASK_CONFISCATION_ONLY, &600));
 
     env.ledger().set_timestamp(1_000 + 601);
@@ -396,7 +446,13 @@ fn attest_emits_reconstructable_event_on_success() {
     let asset = Address::generate(&env);
     env.ledger().set_timestamp(1_234);
 
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     // Data is the Map produced by #[contractevent]: field-name Symbols to
     // their values. Building it this way makes what a consumer decoding the
@@ -438,16 +494,29 @@ fn attest_publishes_no_event_on_rejection() {
     let asset = Address::generate(&env);
 
     // InvalidSeverity.
-    let _ = client.try_attest(&asset, &(SEVERITY_CRITICAL + 1), &0, &hash(&env));
+    let _ = client.try_attest(
+        &asset,
+        &(SEVERITY_CRITICAL + 1),
+        &0,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     // InconsistentAttestation.
     let _ = client.try_attest(
         &asset,
         &SEVERITY_MEDIUM,
         &MECH_CLAWBACK_ENABLED,
         &hash(&env),
+        &PREIMAGE_V4,
     );
     // InvalidAsset.
-    let _ = client.try_attest(&client.address.clone(), &SEVERITY_CLEAR, &0, &hash(&env));
+    let _ = client.try_attest(
+        &client.address.clone(),
+        &SEVERITY_CLEAR,
+        &0,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
@@ -469,7 +538,7 @@ fn attest_rejects_no_auth_caller() {
     let asset = Address::generate(&env);
 
     let err = client
-        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4)
         .expect_err("unauthorized call must be rejected");
 
     assert!(err.is_err());
@@ -490,7 +559,7 @@ fn archived_entry_auto_restored_and_readable() {
 
     // Write an attestation at ledger 0 (default sequence)
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     // Verify it's readable initially
     let initial = client.get_safety(&asset);
@@ -537,7 +606,7 @@ fn admin_revokes_attestation() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.is_safe(&asset, &SEVERITY_CRITICAL, &0));
 
     client.revoke(&asset);
@@ -554,8 +623,14 @@ fn revoke_leaves_other_assets_attested() {
     let revoked = Address::generate(&env);
     let kept = Address::generate(&env);
 
-    client.attest(&revoked, &SEVERITY_CLEAR, &0, &hash(&env));
-    client.attest(&kept, &SEVERITY_LOW, &MECH_AUTH_REQUIRED, &hash(&env));
+    client.attest(&revoked, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
+    client.attest(
+        &kept,
+        &SEVERITY_LOW,
+        &MECH_AUTH_REQUIRED,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     client.revoke(&revoked);
 
     assert_eq!(client.get_safety(&revoked), None);
@@ -570,11 +645,17 @@ fn revoke_then_reattest() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     client.revoke(&asset);
 
     env.ledger().set_timestamp(2_000);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     let got = client
         .get_safety(&asset)
@@ -597,7 +678,7 @@ fn revoke_nonexistent_returns_not_attested() {
         .expect_err("revoking a never-attested asset must fail");
     assert_eq!(err, Ok(Error::NotAttested));
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     client.revoke(&asset);
     let err = client
         .try_revoke(&asset)
@@ -638,11 +719,11 @@ fn revoke_rejects_unauthorized_caller() {
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     let got = client.get_safety(&asset).expect("attestation should exist");
     assert_eq!(got.severity, SEVERITY_CLEAR);
@@ -729,7 +810,13 @@ fn is_safe_property_exhaustive() {
                             continue;
                         }
 
-                        client.attest(&asset, &attested_sev, &attested_flags, &hash(&env));
+                        client.attest(
+                            &asset,
+                            &attested_sev,
+                            &attested_flags,
+                            &hash(&env),
+                            &PREIMAGE_V4,
+                        );
                         env.ledger().set_timestamp(now);
 
                         let age = now.saturating_sub(attested_at);
@@ -811,7 +898,7 @@ fn is_safe_property_u64_extremes_seeded() {
         };
 
         env.ledger().set_timestamp(attested_at);
-        client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+        client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
         env.ledger().set_timestamp(now);
 
         let age = now.saturating_sub(attested_at);
@@ -881,7 +968,7 @@ fn is_safe_masked_property_u64_extremes_seeded() {
         let forbidden = masks[(splitmix64(&mut state) % masks.len() as u64) as usize];
 
         env.ledger().set_timestamp(attested_at);
-        client.attest(&asset, &SEVERITY_CLEAR, &flags, &hash(&env));
+        client.attest(&asset, &SEVERITY_CLEAR, &flags, &hash(&env), &PREIMAGE_V4);
         env.ledger().set_timestamp(now);
 
         let age = now.saturating_sub(attested_at);
@@ -924,6 +1011,7 @@ fn error_code_values_are_abi() {
     assert_eq!(Error::NoPendingAdmin as u32, 6);
     assert_eq!(Error::BatchTooLarge as u32, 7);
     assert_eq!(Error::InvalidAsset as u32, 8);
+    assert_eq!(Error::InvalidPreimageVersion as u32, 9);
 }
 
 /// A successful revoke emits one event with topics ("revoke", asset).
@@ -932,7 +1020,7 @@ fn revoke_emits_event_on_success() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     env.ledger().set_timestamp(4_321);
     client.revoke(&asset);
 
@@ -976,9 +1064,9 @@ fn revoke_many_all_or_nothing_if_one_missing() {
     let a3 = Address::generate(&env);
     let missing = Address::generate(&env);
 
-    client.attest(&a1, &SEVERITY_CLEAR, &0, &hash(&env));
-    client.attest(&a2, &SEVERITY_CLEAR, &0, &hash(&env));
-    client.attest(&a3, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&a1, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
+    client.attest(&a2, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
+    client.attest(&a3, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     let batch = vec![&env, a1.clone(), a2.clone(), missing, a3.clone()];
     let res = client.try_revoke_many(&batch);
@@ -1009,8 +1097,8 @@ fn revoke_many_emits_one_event_per_element() {
     let a1 = Address::generate(&env);
     let a2 = Address::generate(&env);
 
-    client.attest(&a1, &SEVERITY_CLEAR, &0, &hash(&env));
-    client.attest(&a2, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&a1, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
+    client.attest(&a2, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     env.ledger().set_timestamp(9_999);
     let batch = vec![&env, a1.clone(), a2.clone()];
@@ -1097,7 +1185,7 @@ fn revoke_many_size_bound_is_measured_and_holds_headroom() {
     let mut batch = Vec::new(&env);
     for _ in 0..MAX_BATCH_SIZE {
         let asset = Address::generate(&env);
-        client.attest(&asset, &SEVERITY_MEDIUM, &0, &hash(&env));
+        client.attest(&asset, &SEVERITY_MEDIUM, &0, &hash(&env), &PREIMAGE_V4);
         batch.push_back(asset);
     }
 
@@ -1161,7 +1249,7 @@ fn attest_extends_ttl_to_network_max() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     let max = max_ttl(&env, &client);
     assert!(
@@ -1190,7 +1278,7 @@ fn ttl_revoke_extends_instance_to_network_max() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     let max = max_ttl(&env, &client);
 
     let seq = env.ledger().sequence();
@@ -1260,14 +1348,14 @@ fn reattest_renews_ttl() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     let max = max_ttl(&env, &client);
 
     let seq = env.ledger().sequence();
     env.ledger().set_sequence_number(seq + 10_000);
     assert_eq!(safety_ttl(&env, &client, &asset), max - 10_000);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert_eq!(safety_ttl(&env, &client, &asset), max);
 }
 
@@ -1278,7 +1366,7 @@ fn reads_do_not_extend_ttl() {
     let (env, client, _) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     let max = max_ttl(&env, &client);
 
     let seq = env.ledger().sequence();
@@ -1308,7 +1396,7 @@ fn read_after_archival_returns_original_attestation() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     let entry_ttl = safety_ttl(&env, &client, &asset);
 
     // Keep the instance and code live so only the attestation has expired,
@@ -1352,7 +1440,13 @@ fn re_attestation_identical_evidence_moves_only_timestamp() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     let first = client
         .get_safety(&asset)
@@ -1365,7 +1459,13 @@ fn re_attestation_identical_evidence_moves_only_timestamp() {
     // Advance the ledger, then re-attest with byte-identical inputs.
     let later = 1_000 + 86_400;
     env.ledger().set_timestamp(later);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     let second = client
         .get_safety(&asset)
@@ -1398,6 +1498,7 @@ fn att(env: &Env, asset: &Address, severity: u32, flags: u32) -> Attestation {
         severity,
         flags,
         evidence_hash: hash(env),
+        preimage_version: PREIMAGE_V4,
     }
 }
 
@@ -1413,7 +1514,13 @@ fn batch_reads_match_single_write_path() {
     let batched = Address::generate(&env);
 
     // The same claim, once through attest() and once through attest_many().
-    client.attest(&single, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &single,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     client.attest_many(&vec![
         &env,
         att(&env, &batched, SEVERITY_MEDIUM, MECH_AUTH_REVOCABLE),
@@ -1852,9 +1959,21 @@ fn attestations_survive_admin_transfer_and_follow_the_new_admin() {
     as_admin!(
         &a,
         "attest",
-        (&asset, SEVERITY_LOW, MECH_AUTH_REQUIRED, hash(&env))
+        (
+            &asset,
+            SEVERITY_LOW,
+            MECH_AUTH_REQUIRED,
+            hash(&env),
+            PREIMAGE_V4
+        )
     )
-    .attest(&asset, &SEVERITY_LOW, &MECH_AUTH_REQUIRED, &hash(&env));
+    .attest(
+        &asset,
+        &SEVERITY_LOW,
+        &MECH_AUTH_REQUIRED,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     let before = client.get_safety(&asset).expect("A's attestation");
 
     as_admin!(&a, "transfer_admin", (&b,)).transfer_admin(&b);
@@ -1865,9 +1984,13 @@ fn attestations_survive_admin_transfer_and_follow_the_new_admin() {
     assert!(client.is_safe(&asset, &SEVERITY_LOW, &3_600));
 
     // Overwrite and revoke by A are rejected, change nothing and publish nothing.
-    let err = as_admin!(&a, "attest", (&asset, SEVERITY_CLEAR, 0u32, hash(&env)))
-        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env))
-        .expect_err("the old admin must not overwrite");
+    let err = as_admin!(
+        &a,
+        "attest",
+        (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4)
+    )
+    .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4)
+    .expect_err("the old admin must not overwrite");
     assert!(err.is_err());
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
@@ -1882,12 +2005,12 @@ fn attestations_survive_admin_transfer_and_follow_the_new_admin() {
     // B overwrites: the new value is stored and exactly one attest event for
     // this asset is published.
     env.ledger().set_timestamp(2_000);
-    as_admin!(&b, "attest", (&asset, SEVERITY_CLEAR, 0u32, hash(&env))).attest(
-        &asset,
-        &SEVERITY_CLEAR,
-        &0,
-        &hash(&env),
-    );
+    as_admin!(
+        &b,
+        "attest",
+        (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4)
+    )
+    .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     // Read the events before any other call: `events().all()` reports only the
     // most recent invocation.
     let events = env.events().all().filter_by_contract(&client.address);
@@ -1897,12 +2020,12 @@ fn attestations_survive_admin_transfer_and_follow_the_new_admin() {
     assert_eq!(after.attested_at, 2_000);
 
     // B also writes a fresh asset and revokes the one A first attested.
-    as_admin!(&b, "attest", (&other, SEVERITY_CLEAR, 0u32, hash(&env))).attest(
-        &other,
-        &SEVERITY_CLEAR,
-        &0,
-        &hash(&env),
-    );
+    as_admin!(
+        &b,
+        "attest",
+        (&other, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4)
+    )
+    .attest(&other, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     as_admin!(&b, "revoke", (&asset,)).revoke(&asset);
     assert_eq!(client.get_safety(&asset), None);
     assert!(client.get_safety(&other).is_some());
@@ -2107,11 +2230,11 @@ fn accept_admin_rejects_a_caller_other_than_the_pending_admin() {
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4)
         .expect_err("the intruder must not gain the admin role");
     assert!(err.is_err());
 
@@ -2121,11 +2244,11 @@ fn accept_admin_rejects_a_caller_other_than_the_pending_admin() {
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.get_safety(&asset).is_some());
 }
 
@@ -2184,11 +2307,11 @@ fn second_transfer_admin_nomination_supersedes_the_first() {
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env))
+        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4)
         .expect_err("the old admin must not hold the role after any accept");
     assert!(err.is_err());
 
@@ -2198,11 +2321,11 @@ fn second_transfer_admin_nomination_supersedes_the_first() {
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+        .attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.get_safety(&asset).is_some());
 }
 
@@ -2412,7 +2535,7 @@ fn version_returns_interface_version() {
 /// Version 5 is the #565 change: `Attested` carries the complete stored value.
 #[test]
 fn interface_version_is_abi() {
-    assert_eq!(INTERFACE_VERSION, 5);
+    assert_eq!(INTERFACE_VERSION, 6);
 }
 
 /// A bump that is not recorded leaves a consumer holding `version() == N` with
@@ -2466,8 +2589,14 @@ fn get_safety_many_preserves_order_and_none_for_missing() {
     let second = Address::generate(&env);
     let missing = Address::generate(&env);
 
-    client.attest(&first, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
-    client.attest(&second, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(
+        &first,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
+    client.attest(&second, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     // `get_safety_many` returns the `Vec` directly (contract errors trap), so
     // no `.expect()`: a batch within the bound always yields one answer per
@@ -2490,7 +2619,7 @@ fn get_safety_many_revoked_reads_as_none() {
     let (env, client, _admin) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     client.revoke(&asset);
 
     let got = client.get_safety_many(&vec![&env, asset.clone()]);
@@ -2610,7 +2739,13 @@ fn cost_scenarios() -> std::vec::Vec<(&'static str, Cost)> {
     let (env, client, _) = cost_setup();
     env.ledger().set_timestamp(1_234);
     let asset = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     costs.push(("attest", invocation_cost(&env)));
 
     let (env, client, _) = cost_setup();
@@ -2630,21 +2765,39 @@ fn cost_scenarios() -> std::vec::Vec<(&'static str, Cost)> {
     let (env, client, _) = cost_setup();
     env.ledger().set_timestamp(1_234);
     let asset = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     let _ = client.get_safety(&asset);
     costs.push(("get_safety", invocation_cost(&env)));
 
     let (env, client, _) = cost_setup();
     env.ledger().set_timestamp(1_234);
     let asset = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     let _ = client.is_safe(&asset, &SEVERITY_MEDIUM, &0);
     costs.push(("is_safe", invocation_cost(&env)));
 
     let (env, client, _) = cost_setup();
     env.ledger().set_timestamp(1_234);
     let asset = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_MEDIUM, &MECH_AUTH_REVOCABLE, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_MEDIUM,
+        &MECH_AUTH_REVOCABLE,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     let _ = client.is_safe_masked(&asset, &POLICY_MASK_FREEZE_INCLUSIVE, &0);
     costs.push(("is_safe_masked", invocation_cost(&env)));
 
@@ -2720,7 +2873,7 @@ fn quorum_deduplicates_attestors_and_cannot_inflate_threshold() {
     let (env, client, admin) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     // Passing the same attestor (admin) multiple times must be deduplicated to 1.
     // If threshold is 2, a duplicated single attestor cannot satisfy it.
@@ -2750,7 +2903,7 @@ fn quorum_deduplicates_attestors_and_cannot_inflate_threshold() {
 fn quorum_zero_threshold_is_invalid_arguments() {
     let (env, client, admin) = setup();
     let asset = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     let attestors = vec![&env, admin];
     assert_eq!(
@@ -2765,7 +2918,7 @@ fn quorum_threshold_above_deduplicated_set_is_invalid_arguments() {
     let (env, client, admin) = setup();
     let asset = Address::generate(&env);
     let other = Address::generate(&env);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     // Threshold above the raw set.
     let attestors = vec![&env, admin.clone(), other.clone()];
@@ -2839,7 +2992,7 @@ fn quorum_contested_and_unavailable_are_distinguishable_on_chain() {
     let att3 = Address::generate(&env);
 
     // Write admin's attestation
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     // att2 writes a different severity via multi-attestor storage
     env.as_contract(&client.address, || {
@@ -2876,7 +3029,13 @@ fn quorum_conservative_aggregation_one_honest_attestor_prevents_admission() {
     let malicious = Address::generate(&env);
 
     // Honest attestor reports SEVERITY_HIGH and clawback
-    client.attest(&asset, &SEVERITY_HIGH, &MECH_CLAWBACK_ENABLED, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_HIGH,
+        &MECH_CLAWBACK_ENABLED,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
 
     // Malicious attestor claims SEVERITY_CLEAR and 0 flags
     env.as_contract(&client.address, || {
@@ -2911,7 +3070,7 @@ fn quorum_conservative_aggregation_property() {
     let asset = Address::generate(&env);
 
     // Honest attestor sets severity to HIGH (3)
-    client.attest(&asset, &SEVERITY_HIGH, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_HIGH, &0, &hash(&env), &PREIMAGE_V4);
 
     // Generate up to 5 other attestors with arbitrary severities (including 0, 1, 2)
     let other_severities = [
@@ -3173,4 +3332,159 @@ fn quorum_and_is_safe_quorum_agree_on_responders_property() {
             "is_safe_quorum vs model; {ctx}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// #609: the stored preimage_version is the writer's, never a stamped constant.
+// ---------------------------------------------------------------------------
+
+/// The known range is ABI: a verifier and the Go writer
+/// (`attest.MinPreimageVersion` / `attest.MaxPreimageVersion`, pinned by the
+/// Go ABI drift test) must agree on which encodings the registry accepts.
+#[test]
+fn preimage_version_range_is_abi() {
+    assert_eq!(MIN_PREIMAGE_VERSION, 1);
+    assert_eq!(MAX_PREIMAGE_VERSION, 4);
+}
+
+/// `attest` stores exactly the version it is given, for every known encoding,
+/// and the `Attested` event carries the same value. Before #609 every write
+/// was stamped 4, so a v1–v3 hash was recorded under an encoding that could
+/// not reproduce it.
+#[test]
+fn attest_stores_the_preimage_version_it_is_given() {
+    let (env, client, _) = setup();
+    env.ledger().set_timestamp(1_234);
+
+    for version in MIN_PREIMAGE_VERSION..=MAX_PREIMAGE_VERSION {
+        let asset = Address::generate(&env);
+        client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &version);
+
+        let mut data = Map::<Symbol, soroban_sdk::Val>::new(&env);
+        data.set(Symbol::new(&env, "attested_at"), 1_234u64.into_val(&env));
+        data.set(
+            Symbol::new(&env, "evidence_hash"),
+            hash(&env).into_val(&env),
+        );
+        data.set(Symbol::new(&env, "flags"), 0u32.into_val(&env));
+        data.set(
+            Symbol::new(&env, "preimage_version"),
+            version.into_val(&env),
+        );
+        data.set(Symbol::new(&env, "severity"), SEVERITY_CLEAR.into_val(&env));
+        assert_eq!(
+            env.events().all().filter_by_contract(&client.address),
+            vec![
+                &env,
+                (
+                    client.address.clone(),
+                    (symbol_short!("attest"), asset.clone()).into_val(&env),
+                    data.into_val(&env),
+                ),
+            ],
+            "the event must carry the stored version"
+        );
+
+        // Read after the event check: events().all() holds only the most
+        // recent invocation's events.
+        let got = client.get_safety(&asset).expect("attested");
+        assert_eq!(
+            got.preimage_version, version,
+            "stored version must be the writer's"
+        );
+    }
+}
+
+/// A version outside the known range is refused with its own error, stores
+/// nothing and publishes nothing: zero is "no encoding", and a version above
+/// the bound is an encoding this registry cannot vouch a verifier can render.
+#[test]
+fn attest_rejects_unknown_preimage_versions() {
+    let (env, client, _) = setup();
+    let asset = Address::generate(&env);
+
+    for bad in [0u32, MAX_PREIMAGE_VERSION + 1, u32::MAX] {
+        let err = client
+            .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &bad)
+            .expect_err("an unknown preimage version must be rejected");
+        assert_eq!(err, Ok(Error::InvalidPreimageVersion), "version {bad}");
+        assert_eq!(client.get_safety(&asset), None, "version {bad} wrote");
+        assert_eq!(
+            env.events().all().filter_by_contract(&client.address),
+            vec![&env],
+            "a rejected write must publish no events"
+        );
+    }
+}
+
+/// A re-attestation under a different encoding replaces the stored version
+/// along with the hash: the pair is always the one written last.
+#[test]
+fn reattest_replaces_the_preimage_version_with_the_hash() {
+    let (env, client, _) = setup();
+    let asset = Address::generate(&env);
+
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &3);
+    assert_eq!(client.get_safety(&asset).unwrap().preimage_version, 3);
+
+    let newer = BytesN::from_array(&env, &[9u8; 32]);
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &newer, &4);
+    let got = client.get_safety(&asset).unwrap();
+    assert_eq!(got.preimage_version, 4);
+    assert_eq!(got.evidence_hash, newer);
+}
+
+/// Each batch element carries its own version, stored per element: one batch
+/// may mix encodings, and none is rewritten to a batch-wide constant.
+#[test]
+fn attest_many_stores_each_elements_preimage_version() {
+    let (env, client, _) = setup();
+    let assets: [Address; 4] = core::array::from_fn(|_| Address::generate(&env));
+
+    let mut batch = Vec::new(&env);
+    for (i, asset) in assets.iter().enumerate() {
+        let mut a = att(&env, asset, SEVERITY_CLEAR, 0);
+        a.preimage_version = i as u32 + 1;
+        batch.push_back(a);
+    }
+    client.attest_many(&batch);
+
+    for (i, asset) in assets.iter().enumerate() {
+        assert_eq!(
+            client.get_safety(asset).unwrap().preimage_version,
+            i as u32 + 1
+        );
+    }
+}
+
+/// One element with an unknown version rejects the whole batch before any
+/// write, like every other validation failure (all-or-nothing).
+#[test]
+fn batch_with_an_unknown_preimage_version_writes_nothing() {
+    let (env, client, _) = setup();
+    let before = Address::generate(&env);
+    let bad = Address::generate(&env);
+    let after = Address::generate(&env);
+
+    let mut offending = att(&env, &bad, SEVERITY_CLEAR, 0);
+    offending.preimage_version = MAX_PREIMAGE_VERSION + 1;
+
+    let err = client
+        .try_attest_many(&vec![
+            &env,
+            att(&env, &before, SEVERITY_CLEAR, 0),
+            offending,
+            att(&env, &after, SEVERITY_CLEAR, 0),
+        ])
+        .expect_err("a batch with an unknown version must be rejected");
+
+    assert_eq!(err, Ok(Error::InvalidPreimageVersion));
+    for a in [&before, &bad, &after] {
+        assert_eq!(client.get_safety(a), None);
+    }
+    assert_eq!(
+        env.events().all().filter_by_contract(&client.address),
+        vec![&env],
+        "a rejected batch must publish no events"
+    );
 }

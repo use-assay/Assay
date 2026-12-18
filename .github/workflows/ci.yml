@@ -512,6 +512,66 @@ jobs:
             exit 1
           fi
 
+  # Sequence fuzzing of the registry contract (#611), in the style of the Go
+  # fuzz job (#293): a short fixed budget on every push and PR, so the fuzzer
+  # runs without anyone remembering to. The target drives random orderings of
+  # attest, attest_many, revoke, the admin-transfer calls and the gate reads
+  # against one registry and checks the fail-closed invariants after every
+  # step; see assay-contracts/fuzz/README.md.
+  #
+  # Committed crash inputs (assay-contracts/fuzz/regressions/) replay first, on
+  # the pinned stable toolchain, so a known regression fails fast and does not
+  # depend on the fuzzer rediscovering it. The fuzzing run itself needs
+  # nightly; both nightly and cargo-fuzz are pinned so this job cannot go red
+  # because either moved. The sanitizer is off: the contract and the harness
+  # are safe Rust, so AddressSanitizer adds nothing but cost.
+  contract-fuzz:
+    name: Contract fuzz (short)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: assay-contracts/fuzz
+    env:
+      FUZZ_NIGHTLY: nightly-2026-12-17
+      CARGO_FUZZ_VERSION: 0.13.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # `rustup toolchain install` reads assay-contracts/rust-toolchain.toml
+      # (the directory above this job's working directory) for the stable pin.
+      - name: rust toolchains (pinned)
+        run: |
+          rustup toolchain install
+          rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal
+
+      - name: cargo fmt
+        run: cargo fmt -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: replay committed regression inputs
+        run: cargo test --locked
+
+      - name: install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+
+      - name: fuzz registry_sequences for 60s
+        run: cargo "+$FUZZ_NIGHTLY" fuzz run --sanitizer none registry_sequences -- -max_total_time=60
+
+      # A failing run writes the crashing input under artifacts/. Upload it so
+      # the reproducer is downloadable; commit it under regressions/ with the
+      # fix (see regressions/registry_sequences/README.md).
+      - name: upload crashers
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-fuzz-crashers
+          path: assay-contracts/fuzz/artifacts/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Merge gate: catches PRs that touch maintainer-owned safety-critical paths
   # without manual review. A PR touching only docs or tests merges cleanly;
   # one touching the severity model, the evidence_hash encoding, or the

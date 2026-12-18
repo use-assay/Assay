@@ -43,6 +43,11 @@ fn hash(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &[7u8; 32])
 }
 
+/// The encoding every Go scan report is written under today
+/// (`assay-evidence-v4`). The registry stores whatever version the writer
+/// names (#609); the tests that are not about the version name this one.
+const PREIMAGE_V4: u32 = 4;
+
 #[test]
 fn admin_and_pending_admin() {
     let f = setup();
@@ -65,7 +70,8 @@ fn get_safety_and_is_safe() {
     let f = setup();
     assert_eq!(f.gate.get_safety(&f.asset), None);
     assert!(!f.gate.is_safe(&f.asset, &4, &0));
-    f.real.attest(&f.asset, &2, &AUTH_REVOCABLE, &hash(&f.env));
+    f.real
+        .attest(&f.asset, &2, &AUTH_REVOCABLE, &hash(&f.env), &PREIMAGE_V4);
     let s = f.gate.get_safety(&f.asset).unwrap();
     assert_eq!(s.severity, 2);
     assert_eq!(s.flags, AUTH_REVOCABLE);
@@ -79,7 +85,7 @@ fn get_safety_and_is_safe() {
 fn get_safety_many_preserves_order_and_missing() {
     let f = setup();
     let other = Address::generate(&f.env);
-    f.real.attest(&f.asset, &1, &0, &hash(&f.env));
+    f.real.attest(&f.asset, &1, &0, &hash(&f.env), &PREIMAGE_V4);
     let out = f
         .gate
         .get_safety_many(&vec![&f.env, other.clone(), f.asset.clone()]);
@@ -103,7 +109,8 @@ fn get_safety_many_over_bound_fails() {
 fn is_safe_masked_branches() {
     let f = setup();
     assert!(!f.gate.is_safe_masked(&f.asset, &0, &0)); // unattested fails closed
-    f.real.attest(&f.asset, &2, &AUTH_REVOCABLE, &hash(&f.env));
+    f.real
+        .attest(&f.asset, &2, &AUTH_REVOCABLE, &hash(&f.env), &PREIMAGE_V4);
     assert!(!f.gate.is_safe_masked(&f.asset, &AUTH_REVOCABLE, &0)); // forbidden bit
     assert!(f.gate.is_safe_masked(&f.asset, &(1 << 2), &0)); // bit not set
     f.env.ledger().set_timestamp(NOW + 100);
@@ -116,7 +123,8 @@ fn get_attestation_reads_admin_legacy_entry() {
     let f = setup();
     let stranger = Address::generate(&f.env);
     assert_eq!(f.gate.get_attestation(&f.admin, &f.asset), None);
-    f.real.attest(&f.asset, &3, &(1 << 2), &hash(&f.env));
+    f.real
+        .attest(&f.asset, &3, &(1 << 2), &hash(&f.env), &PREIMAGE_V4);
     let s = f.gate.get_attestation(&f.admin, &f.asset).unwrap();
     assert_eq!(s.severity, 3);
     assert_eq!(f.gate.get_attestation(&stranger, &f.asset), None);
@@ -126,7 +134,7 @@ fn get_attestation_reads_admin_legacy_entry() {
 fn quorum_met_unavailable_and_invalid_threshold() {
     let f = setup();
     let stranger = Address::generate(&f.env);
-    f.real.attest(&f.asset, &1, &0, &hash(&f.env));
+    f.real.attest(&f.asset, &1, &0, &hash(&f.env), &PREIMAGE_V4);
     let one = vec![&f.env, f.admin.clone()];
     match f.gate.quorum(&f.asset, &one, &1, &0) {
         Quorum::Met(s) => {
@@ -149,7 +157,7 @@ fn quorum_met_unavailable_and_invalid_threshold() {
 #[test]
 fn quorum_rejects_more_than_max_attestors() {
     let f = setup();
-    f.real.attest(&f.asset, &1, &0, &hash(&f.env));
+    f.real.attest(&f.asset, &1, &0, &hash(&f.env), &PREIMAGE_V4);
     let mut many = Vec::new(&f.env);
     many.push_back(f.admin.clone());
     for _ in 0..MAX_ATTESTORS {
@@ -169,7 +177,7 @@ fn is_safe_quorum_branches() {
     let stranger = Address::generate(&f.env);
     let one = vec![&f.env, f.admin.clone()];
     assert!(!f.gate.is_safe_quorum(&f.asset, &one, &1, &4, &0)); // unattested
-    f.real.attest(&f.asset, &2, &0, &hash(&f.env));
+    f.real.attest(&f.asset, &2, &0, &hash(&f.env), &PREIMAGE_V4);
     assert!(f.gate.is_safe_quorum(&f.asset, &one, &1, &2, &0));
     assert!(!f.gate.is_safe_quorum(&f.asset, &one, &1, &1, &0)); // too severe
     let two = vec![&f.env, f.admin.clone(), stranger];
