@@ -31,7 +31,7 @@ func All(observations []Observation) []Transition {
 	ordered := ordered(observations)
 	out := make([]Transition, 0, len(ordered)-1)
 	for i := 1; i < len(ordered); i++ {
-		out = append(out, Between(ordered[i-1], ordered[i]))
+		out = append(out, between(ordered[i-1], ordered[i]))
 	}
 	return out
 }

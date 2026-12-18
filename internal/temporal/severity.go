@@ -55,7 +55,7 @@ type SeverityMovement struct {
 // point of the escalation contributed by a curated listing and none of it by a
 // flag (docs/attestation-run.md).
 func SeverityTransition(from, to Observation) SeverityMovement {
-	t := Between(from, to)
+	t := between(from, to)
 	m := SeverityMovement{State: t.State, Reason: t.Reason}
 	if t.State != Valid {
 		return m

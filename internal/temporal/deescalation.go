@@ -52,7 +52,7 @@ type Deescalation struct {
 // nil when final severity did not fall. It is meaningful only on a Valid
 // comparison: Unknown and Missing are no answer, not a fall to zero.
 func DeescalationTransition(from, to Observation) *Deescalation {
-	return deescalation(Between(from, to))
+	return deescalation(between(from, to))
 }
 
 // deescalation projects the fall out of a transition whose state and

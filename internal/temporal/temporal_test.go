@@ -37,7 +37,10 @@ func TestBetweenOrdersThePairByTime(t *testing.T) {
 	older := obs(at(1), 0, mechanics.Clear, mechanics.Clear)
 	newer := obs(at(2), mechanics.MechClawbackEnabled, mechanics.High, mechanics.High)
 
-	tr := temporal.Between(newer, older)
+	tr, err := temporal.Between(newer, older)
+	if err != nil {
+		t.Fatalf("Between: %v", err)
+	}
 
 	if !tr.From.At.Equal(older.At) || !tr.To.At.Equal(newer.At) {
 		t.Fatalf("pair not ordered by time: from=%v to=%v", tr.From.At, tr.To.At)

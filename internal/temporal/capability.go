@@ -48,7 +48,7 @@ type CapabilityDelta struct {
 // nothing an existing holder can see move. It is built on Between, so it
 // inherits the same ordering and the same State semantics.
 func Added(from, to Observation) CapabilityDelta {
-	return delta(Between(from, to), true)
+	return delta(between(from, to), true)
 }
 
 // Removed returns the capability bits present in the earlier observation and
@@ -70,7 +70,7 @@ func Added(from, to Observation) CapabilityDelta {
 // as a clean removal. Either way auth_immutable is not itself a capability, so
 // it never appears in the returned bits.
 func Removed(from, to Observation) CapabilityDelta {
-	return delta(Between(from, to), false)
+	return delta(between(from, to), false)
 }
 
 // delta projects the capability half of a transition in one direction. A

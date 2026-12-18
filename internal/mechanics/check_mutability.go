@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/use-assay/assay/internal/horizon"
+	horizon "github.com/use-assay/assay/internal/horizon/horizondata"
 )
 
 // MutabilityCheck reports whether the issuer's authorization flag set can still

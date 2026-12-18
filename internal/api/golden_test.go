@@ -182,6 +182,18 @@ func TestGoldenShapeDiffNamesARemovedField(t *testing.T) {
 // a real scan.Scanner whose upstreams replay the committed fixture captures.
 func goldenScanHandler(t *testing.T) http.Handler {
 	t.Helper()
+	srv := &api.Server{
+		Scanner: goldenScanner(t, func() time.Time { return goldenClock }),
+		History: history.New(),
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	return srv.Handler()
+}
+
+// goldenScanner is a real pubnet scan.Scanner whose upstreams replay the
+// committed fixture captures, with every clock it stamps pinned to now.
+func goldenScanner(t *testing.T, now func() time.Time) *scan.Scanner {
+	t.Helper()
 
 	fixtures := filepath.Join("..", "mechanics", "testdata", goldenSubject)
 	assetRaw := readGoldenFixture(t, filepath.Join(fixtures, "asset.json"))
@@ -242,8 +254,6 @@ func goldenScanHandler(t *testing.T) http.Handler {
 	}))
 	t.Cleanup(tomlSrv.Close)
 
-	now := func() time.Time { return goldenClock }
-
 	sc := scan.New()
 	sc.Now = now
 	sc.Horizon.BaseURL = horizon.DefaultURL
@@ -265,12 +275,7 @@ func goldenScanHandler(t *testing.T) http.Handler {
 	// stub without rewriting the URL the evidence attributes the claim to.
 	sc.Toml.HTTP.Transport = &goldenSingleHostTransport{host: strings.TrimPrefix(tomlSrv.URL, "http://")}
 
-	srv := &api.Server{
-		Scanner: sc,
-		History: history.New(),
-		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
-	}
-	return srv.Handler()
+	return sc
 }
 
 // goldenSingleHostTransport routes every request to one stub host, so the sep1

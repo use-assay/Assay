@@ -101,7 +101,7 @@ const (
 // guess at.
 func EvidenceTransition(from, to Observation) EvidenceResult {
 	// Order the pair by time, exactly as Between does.
-	t := Between(from, to)
+	t := between(from, to)
 	r := EvidenceResult{State: t.State, Reason: t.Reason}
 	if t.State != Valid {
 		return r

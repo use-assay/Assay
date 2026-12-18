@@ -70,7 +70,10 @@ func TestTransitionCarriesAccountability(t *testing.T) {
 	from := observation(t, "2026-09-01T00:00:00Z", mechanics.AccountabilityUnknown, false)
 	to := observation(t, "2026-09-08T00:00:00Z", mechanics.AccountabilityVerified, false)
 
-	tr := temporal.Between(from, to)
+	tr, err := temporal.Between(from, to)
+	if err != nil {
+		t.Fatalf("Between: %v", err)
+	}
 	if tr.Accountability != temporal.AccountabilityTransition(from, to) {
 		t.Fatalf("transition accountability = %+v, want %+v",
 			tr.Accountability, temporal.AccountabilityTransition(from, to))

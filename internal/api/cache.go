@@ -83,10 +83,11 @@ func (s *Server) setScanFreshnessHeaders(w http.ResponseWriter, rep *mechanics.R
 }
 
 // now reads the scanner clock so a test that pins it also pins the age header.
-// Production leaves Scanner.Now nil, which means the wall clock.
+// Production leaves Scanner.Now nil, which means the wall clock. A server
+// answering several networks reads its default network's scanner clock.
 func (s *Server) now() time.Time {
-	if s.Scanner != nil && s.Scanner.Now != nil {
-		return s.Scanner.Now().UTC()
+	if ns, ok := s.defaultNetwork(); ok && ns.scanner != nil && ns.scanner.Now != nil {
+		return ns.scanner.Now().UTC()
 	}
 	return time.Now().UTC()
 }

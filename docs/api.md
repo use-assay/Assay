@@ -127,6 +127,7 @@ the message text.
 | `invalid_asset` | The `asset` parameter is not a valid `CODE-ISSUER` pair or SAC contract address, or the contract's `name()` does not round-trip to it. |
 | `invalid_holder` | The `holder` or `account` parameter is neither a valid `G…` account nor a valid `M…` muxed account. |
 | `invalid_param` | Another parameter value is out of range or malformed. |
+| `network_not_configured` | The `network` parameter names a network this server was not started with, or no network at all. Never answered from another network. |
 | `asset_not_found` | The asset does not exist on the ledger. |
 | `account_not_found` | The account does not exist on the ledger. |
 | `upstream_unavailable` | A required upstream call (Horizon, StellarExpert, Stellar RPC) failed. |
@@ -165,6 +166,36 @@ so it stays exactly what [integrating.md](integrating.md) already uses it as —
 a never-attested asset the on-chain gate refuses. `GET /api/v1/history?asset=XLM`
 returns the same `400` and message. A credit asset whose code merely happens
 to be XLM (`XLM-G…`) is an ordinary asset and scans normally.
+
+## Networks
+
+The same `CODE-ISSUER` can exist on pubnet and on testnet with different
+flags, different holders and a different history, so the network is part of
+every question this API answers. A server started with one network (the
+default: pubnet) answers for that network only. A server started with
+`assay serve -network pubnet -network testnet` answers for both
+([cli.md](cli.md#serving-both-networks-serve--network-nameurl)).
+
+- **`network` query parameter.** `scan`, `history`, `events`, `exposure` and
+  `attestation` take `?network=pubnet|testnet` (the full network passphrase is
+  accepted too). Absent, it means the server's default network: pubnet when
+  pubnet is served, otherwise the one network the server was started with. A
+  client written before networks existed therefore gets exactly the answer it
+  always got.
+- **An unserved network is refused, never substituted.** `?network=testnet` on
+  a pubnet-only server is `400` with code `network_not_configured`, and the
+  message lists the networks the server does serve. So is an unknown name. The
+  check happens before any upstream is contacted.
+- **Every answer names its network.** Each network-scoped response carries an
+  `X-Assay-Network` header (`pubnet`, `testnet`, or the passphrase of another
+  network), exposed to browsers through CORS. History and exposure bodies also
+  carry `network`; the scan report already carries its passphrase in
+  `network`; an `events` message carries `network`.
+- **Nothing crosses networks.** History, the in-memory history cache, the
+  exposure rate limiter and the `events` stream are keyed by network as well as
+  asset, so a testnet scan can never appear as a pubnet transition and a burst
+  of testnet requests cannot spend a pubnet client's budget. `/metrics`
+  carries a `network` label, and `/readyz` reports each network.
 
 ## Endpoints
 
@@ -370,6 +401,7 @@ undetermined observation is returned marked rather than dropped — are in
 Parameters:
 
 - `asset` (required): asset code and issuer.
+- `network` (optional): `pubnet` or `testnet`; see [Networks](#networks).
 - `limit` (optional): page size, default **100**, maximum **256**.
 - `before` (optional): exclusive cursor; returns observations strictly older
   than this RFC 3339 timestamp. Send the previous response's `next_before`
@@ -377,7 +409,8 @@ Parameters:
 
 Response:
 
-- `asset`, `state` (`valid`, `unknown`, or `missing` — the completeness of
+- `asset`, `network` (the network the history was recorded on; the same asset
+  on another network has a separate history), `state` (`valid`, `unknown`, or `missing` — the completeness of
   the history, not of the request), a plain-language `reason` whenever the
   state is not `valid`, `count` (observations on this page),
   `observations[]`, `transitions[]` (including the transition into the page
@@ -397,6 +430,7 @@ Status codes:
 - `400 Bad Request`: missing or invalid asset, the network's native asset, a
   `limit` outside 1-256 (or not an integer), or a `before` that is not an
   RFC 3339 timestamp.
+  An unserved `network` is `400 network_not_configured`.
 
 ### `GET /api/v1/events?asset=CODE-ISSUER`
 
@@ -545,17 +579,25 @@ Scan outcome and per-source failure counters accumulated since process start:
 did not answer). The counters are monotonically increasing; a scraper derives
 rates from consecutive reads.
 
+Every counter is also kept per network. The JSON body's top-level
+`scan_outcomes`, `source_failures` and latency buckets are the sums across
+networks, unchanged in shape for existing scrapers, and `networks` breaks the
+same counters down by network name (`pubnet`, `testnet`).
+
 By default, the endpoint returns JSON (`application/json; charset=utf-8`).
 Clients may request the Prometheus text exposition format (version 0.0.4) by
 sending `Accept: text/plain; version=0.0.4` or the query parameter `?format=prometheus`.
 In Prometheus format (`text/plain; version=0.0.4; charset=utf-8`), counters are
 emitted as:
 
-- `assay_scan_outcomes_total{class="..."}`: scan results per outcome class (`complete`, `undetermined`, `not_found`, `upstream_failure`).
-- `assay_source_failures_total{source="..."}`: scans whose report recorded that source as not having answered.
+- `assay_scan_outcomes_total{network="...",class="..."}`: scan results per network and outcome class (`complete`, `undetermined`, `not_found`, `upstream_failure`).
+- `assay_source_failures_total{network="...",source="..."}`: scans on that network whose report recorded that source as not having answered.
 - `assay_scheduler_last_start_age_seconds`: gauge, seconds since the last scheduled observation started (`-1` if none).
 - `assay_scheduler_last_success_age_seconds`: gauge, seconds since the last successful scheduled observation (`-1` if none).
 - `assay_scheduler_failures_total`: counter, failed scheduled observation scans.
+
+The three scheduler series describe the whole server, not one network, so they
+carry no `network` label.
 
 The JSON body carries the same scheduler values as `scheduler_last_start_age_seconds`,
 `scheduler_last_success_age_seconds`, and `scheduler_failures`.
@@ -592,8 +634,16 @@ Response:
 - `checked_at` and `age_secs`: when the reported probe round actually ran and
   how old it is; the answer is cached, so it may predate this request.
 - `upstreams[]`: per source, `name`, `kind` (`horizon` or `consumed`),
+  `network` (the network whose scans depend on it),
   `reachable`, `probe_error` (the failure verbatim, when unreachable), and
   `probe_url` (so the probe is reproducible from the report alone).
+- `networks[]`: one entry per served network, `network`, `status` and
+  `reason`, judged from that network's upstreams alone by the rules above.
+  With one network the top-level `status` is that network's. With several, the
+  server is `unavailable` only when every network is, and `degraded` (with a
+  `reason` naming the network) when some are unavailable or degraded: a testnet
+  Horizon outage must not pull a replica that still serves pubnet out of
+  rotation, and it must not be hidden either.
 - `registry_staleness`: how fresh the on-chain attested set is. Informational:
   it never changes `status` or the HTTP code, so a registry or RPC outage
   cannot pull a replica out of rotation. Fields: `status` (`current`, `stale`
@@ -640,6 +690,45 @@ contract beyond being HTML; the API endpoints above are the interface.
 Status codes:
 
 - `200 OK`: the HTML page. Any other path is a `404`.
+
+### `GET /verify`
+
+The in-browser bundle verifier: a page that loads the WebAssembly build of
+`assay verify -bundle` and checks an offline attestation bundle the user picks,
+with an optional on-chain `evidence_hash` to compare. The file is read by the
+browser and never sent to the server. The page has its own
+Content-Security-Policy, the only one on this server that allows
+`'wasm-unsafe-eval'`; it also sets `form-action 'none'`. What the verifier
+proves and the threat model are in [offline-bundle.md](offline-bundle.md#in-the-browser).
+
+Status codes:
+
+- `200 OK`: the HTML page, whether or not the module is configured; without
+  it the page says so and points at `assay verify -bundle`.
+
+### `GET /verifier/v1/assay.wasm`
+
+The verifier module (`cmd/assay-wasm`), served as `application/wasm` from the
+directory `assay serve -verifier-dir` names (`ASSAY_VERIFIER_DIR`; the container
+image sets it). The path version is the bundle format the module reads, so a
+new format moves the module. `Cache-Control: no-cache` with a content-hash
+`ETag`: a rebuilt module is picked up at once, an unchanged one is a `304`.
+
+Status codes:
+
+- `200 OK`: the module. `304 Not Modified` on a matching `If-None-Match`.
+- `404 Not Found` (`not_found`): the server was started without a verifier.
+
+### `GET /verifier/v1/wasm_exec.js`
+
+The Go toolchain's WebAssembly loader the module was built with, served beside
+it with the same caching. The module and loader must come from the same Go
+release, so `make verifier-wasm` copies both.
+
+Status codes:
+
+- `200 OK`: the loader. `304 Not Modified` on a matching `If-None-Match`.
+- `404 Not Found` (`not_found`): the server was started without a verifier.
 
 ## Related documents
 

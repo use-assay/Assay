@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/use-assay/assay/internal/assetlist"
-	"github.com/use-assay/assay/internal/clockskew"
-	"github.com/use-assay/assay/internal/horizon"
-	"github.com/use-assay/assay/internal/sep1"
-	"github.com/use-assay/assay/internal/stellarexpert"
+	assetlist "github.com/use-assay/assay/internal/assetlist/listdata"
+	clockskew "github.com/use-assay/assay/internal/clockskew/skewdata"
+	horizon "github.com/use-assay/assay/internal/horizon/horizondata"
+	sep1 "github.com/use-assay/assay/internal/sep1/sep1data"
+	stellarexpert "github.com/use-assay/assay/internal/stellarexpert/expertdata"
 )
 
 // ErrPartialCheckSet reports that an engine has a subset of default checks

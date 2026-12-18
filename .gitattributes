@@ -14,7 +14,12 @@ internal/api/testdata/*.json text eol=lf
 docs/**/*.md text eol=lf
 *.md text eol=lf
 
-# The UI's inline <script> and <style> are pinned by SHA-256 in the
-# Content-Security-Policy (internal/api/csp.go). CRLF on checkout changes the
-# bytes, so a Windows clone would compute different hashes and panic at init.
-internal/api/ui/index.html text eol=lf
+# The UI pages' inline <script> and <style> are pinned by SHA-256 in their
+# Content-Security-Policy (internal/api/csp.go for index.html, verifier.go for
+# verify.html). CRLF on checkout changes the bytes, so a Windows clone would
+# compute different hashes and panic at init.
+internal/api/ui/*.html text eol=lf
+
+# Bundle conformance fixtures are compared byte for byte by the native, CLI
+# and WebAssembly verifiers; never let a checkout rewrite their line endings.
+cmd/assay-wasm/testdata/** -text

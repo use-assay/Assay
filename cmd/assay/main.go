@@ -27,6 +27,7 @@ import (
 	// evidence view; this package is the persisted observation store behind the
 	// HTTP endpoint, a different thing.
 	historystore "github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/registry"
 	"github.com/use-assay/assay/internal/replay"
@@ -136,6 +137,8 @@ Commands that scan also accept:
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
   -network NAME            pubnet (default) or testnet; picks the SDF Horizon
                            for that network. serve also reads env ASSAY_NETWORK
+                           serve takes it more than once, as NAME[=URL], to
+                           serve both networks (?network= picks per request)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -173,6 +176,10 @@ The verify command additionally accepts:
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
+  -history-migrate-network NAME
+                          stamp an older -history log, written before
+                          observations named their network, with NAME and
+                          rewrite it; such a log is refused without this
   -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
@@ -185,6 +192,9 @@ The serve command additionally accepts:
                           (env ASSAY_RPC_URL)
   -staleness-window D     attestation age that counts as stale (default: the
                           file's cadence)
+  -verifier-dir DIR       serve the in-browser bundle verifier at /verify from
+                          DIR's assay.wasm and wasm_exec.js (make verifier-wasm;
+                          env ASSAY_VERIFIER_DIR)
 `)
 }
 
@@ -943,10 +953,20 @@ type historyEntry struct {
 // configured, file-backed when one is, and in both cases bounded by retention
 // observations per asset.
 func openHistory(path string, retention int) (*historystore.Store, error) {
+	return openHistoryMigrating(path, retention, "")
+}
+
+// openHistoryMigrating is openHistory with -history-migrate-network applied: a
+// log written before observations named their network is refused unless
+// migrate names the network it was recorded from.
+func openHistoryMigrating(path string, retention int, migrate horizon.Network) (*historystore.Store, error) {
 	if path == "" {
 		return historystore.NewWithRetention(retention), nil
 	}
-	store, err := historystore.OpenWithRetention(path, retention)
+	store, err := historystore.OpenWithOptions(path, historystore.Options{
+		Retention:      retention,
+		MigrateNetwork: migrate,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("serve: history: %w", err)
 	}
@@ -957,14 +977,20 @@ func runServe(args []string, log *slog.Logger) error {
 	fs := newFlagSet("serve")
 	assetLists := assetListFlags(fs)
 	horizonFlag := fs.String("horizon", "",
-		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL)")
-	network := networkFlag(fs, os.Getenv("ASSAY_NETWORK"))
+		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL); single-network only")
+	var networks serveNetworks
+	fs.Var(&networks, "network",
+		"network to serve: pubnet or testnet, optionally NAME=HORIZON_URL; repeat to serve both "+
+			"(default: ASSAY_NETWORK, else the one the Horizon URL serves)")
 	cache := cacheFlags(fs)
 	addr := fs.String("addr", ":8080", "listen address")
 	historyPath := fs.String("history", "",
 		"path to the observation history log (JSON Lines); empty keeps history in memory only")
 	historyRetention := fs.Int("history-retention", historystore.DefaultRetention,
 		"observations retained per asset (minimum 1)")
+	historyMigrate := fs.String("history-migrate-network", "",
+		"stamp records in a -history log written before observations named their network with this "+
+			"network (pubnet or testnet) and rewrite the log; such a log is refused without it")
 	observeFile := fs.String("observe", "",
 		"path to asset list file (one CODE-ISSUER per line, or attested.json format) for scheduled observation")
 	observeInterval := fs.Duration("observe-interval", 6*time.Hour,
@@ -977,6 +1003,9 @@ func runServe(args []string, log *slog.Logger) error {
 		"Soroban RPC endpoint -attested reads the registry through (env ASSAY_RPC_URL)")
 	stalenessWindow := fs.Duration("staleness-window", 0,
 		"age after which an attestation in the -attested set counts as stale; 0 uses the file's cadence")
+	verifierDir := fs.String("verifier-dir", os.Getenv("ASSAY_VERIFIER_DIR"),
+		"directory holding the bundle verifier (assay.wasm and wasm_exec.js, from make verifier-wasm) "+
+			"served at /verify; empty serves the page without the module (env ASSAY_VERIFIER_DIR)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -984,22 +1013,51 @@ func runServe(args []string, log *slog.Logger) error {
 		return usagef("serve: -history-retention must be at least 1, got %d", *historyRetention)
 	}
 
-	// Resolve the Horizon URL: flag takes precedence, then environment variable.
-	hz := *horizonFlag
-	if hz == "" {
-		hz = os.Getenv("ASSAY_HORIZON_URL")
+	if len(networks) == 0 {
+		// ASSAY_NETWORK is the default for a single -network, as it always was.
+		if env := os.Getenv("ASSAY_NETWORK"); env != "" {
+			if err := networks.Set(env); err != nil {
+				return usagef("ASSAY_NETWORK: %v", err)
+			}
+		}
 	}
-	hz, declare, err := selectNetwork(*network, hz)
-	if err != nil {
-		return err
+	var migrateNetwork horizon.Network
+	if *historyMigrate != "" {
+		n, err := horizon.ParseNetwork(*historyMigrate)
+		if err != nil {
+			return usagef("serve: -history-migrate-network: %v", err)
+		}
+		migrateNetwork = n
 	}
-	// Set the env var so that newScanner() / scan.New() picks it up.
-	os.Setenv("ASSAY_HORIZON_URL", hz) // nolint:errcheck
 
 	// The server is where a list configuration matters most: every scan it
 	// serves consults the same configured lists, attributed the same way, and
 	// records them in the observation history like any other evidence.
+	lists, cacheOpts := assetLists(), cache()
+	scanners, defaultNetwork, err := serveScanners(networks, *horizonFlag,
+		os.Getenv("ASSAY_HORIZON_URL"), os.Getenv("ASSAY_SAC_ADMIN_RPC_URL"),
+		func() *scan.Scanner { return newScanner(lists, cacheOpts) })
+	if err != nil {
+		return err
+	}
+	if len(scanners) == 1 {
+		// Keep the single-network process environment exactly as before, so
+		// anything else in this process that reads ASSAY_HORIZON_URL sees the
+		// Horizon serve is reading.
+		os.Setenv("ASSAY_HORIZON_URL", scanners[defaultNetwork].Horizon.BaseURL) // nolint:errcheck
+	}
+
 	srv := api.NewServer(log)
+	if *verifierDir != "" {
+		// A configured verifier that cannot load is a startup error, not a
+		// page that silently says the module is missing.
+		module, err := api.LoadVerifierModule(*verifierDir)
+		if err != nil {
+			return fmt.Errorf("serve: -verifier-dir: %w", err)
+		}
+		srv.Verifier = module
+		log.Info("assay serving the bundle verifier", "path", "/verify", "module", api.VerifierPath+api.VerifierWASMName, "bytes", len(module.WASM))
+	}
 	if *trustedProxies != "" {
 		proxies, err := api.ParseTrustedProxies(*trustedProxies)
 		if err != nil {
@@ -1007,9 +1065,9 @@ func runServe(args []string, log *slog.Logger) error {
 		}
 		srv.TrustedProxies = proxies
 	}
-	srv.Scanner = newScanner(assetLists(), cache())
-	if declare != "" {
-		srv.Scanner.Network = declare
+	srv.Scanner = scanners[defaultNetwork]
+	if len(scanners) > 1 {
+		srv.Networks = scanners
 	}
 	// Set before srv.Handler(), which builds the readiness prober once and
 	// captures the registry prober then.
@@ -1017,9 +1075,13 @@ func runServe(args []string, log *slog.Logger) error {
 	if p := srv.RegistryStaleness; p != nil && p.ConfigurationError != "" {
 		log.Warn("serve: registry staleness misconfigured; /readyz will report it as unknown", "err", p.ConfigurationError)
 	}
-	historyStore, err := openHistory(*historyPath, *historyRetention)
+	historyStore, err := openHistoryMigrating(*historyPath, *historyRetention, migrateNetwork)
 	if err != nil {
 		return err
+	}
+	if n := historyStore.Migrated(); n > 0 {
+		log.Warn("serve: history: stamped records written before observations named their network",
+			"records", n, "network", api.NetworkName(migrateNetwork), "path", *historyPath)
 	}
 	srv.History = historyStore
 	defer func() { _ = historyStore.Close() }()
@@ -1059,8 +1121,12 @@ func runServe(args []string, log *slog.Logger) error {
 
 	errChan := make(chan error, 1)
 	go func() {
+		for n, sc := range scanners {
+			log.Info("assay serving network", "network", api.NetworkName(n),
+				"horizon", sc.Horizon.BaseURL, "default", n == defaultNetwork)
+		}
 		log.Info("assay listening", "addr", *addr, "history", *historyPath,
-			"network", srv.Scanner.Network, "horizon", srv.Scanner.Horizon.BaseURL)
+			"default_network", api.NetworkName(defaultNetwork))
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errChan <- err
 		}
@@ -1254,6 +1320,11 @@ func scanAll(ctx context.Context, log *slog.Logger, scanner scheduledScanner, sr
 		// published to SSE clients exactly once.
 		if srv != nil && srv.History != nil {
 			obs := temporal.ObservationFromReport(report)
+			if obs.Network == "" && srv.Scanner != nil {
+				// The scheduler scans with the server's default-network
+				// scanner, so that is the ledger this report was read from.
+				obs.Network = srv.Scanner.Network
+			}
 			if err := srv.RecordObservation(asset.String(), obs); err != nil {
 				log.Error("scheduled scan: history append failed", "asset", asset.String(), "err", err)
 				failures++

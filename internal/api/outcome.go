@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 )
 
@@ -80,7 +81,7 @@ func sourcesFromReport(rep *mechanics.Report) []string {
 // adds the asset when it has one. No secret can reach this line: the prober,
 // the clients, and the attester key never pass through here, and nothing in
 // the outcome struct carries credential material.
-func (s *Server) logScanOutcome(ctx context.Context, rep *mechanics.Report, err error, status int, asset string) { //nolint:revive // see note above
+func (s *Server) logScanOutcome(ctx context.Context, rep *mechanics.Report, err error, status int, asset string, network horizon.Network) { //nolint:revive // see note above
 	class, sources := outcomeOf(rep, err, status)
 	if class == outcomeUndetermined && len(sources) == 0 {
 		// An undetermined report that names no source would be unauditable.
@@ -90,14 +91,16 @@ func (s *Server) logScanOutcome(ctx context.Context, rep *mechanics.Report, err 
 
 	// Counters are incremented even if the logger write fails: metrics
 	// describe the server, the log line describes the run.
-	s.Metrics.IncOutcome(class)
+	net := NetworkName(network)
+	s.Metrics.IncOutcome(net, class)
 	for _, src := range sources {
-		s.Metrics.IncSourceFailure(src)
+		s.Metrics.IncSourceFailure(net, src)
 	}
 
 	args := []any{
 		"outcome", class,
 		"status", status,
+		"network", net,
 	}
 	if asset != "" {
 		args = append(args, "asset", asset)

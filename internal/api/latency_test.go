@@ -45,9 +45,9 @@ func TestSourceLatencyIsRecordedForUpstreamFetches(t *testing.T) {
 // the live buckets, so later observations cannot change it under the reader.
 func TestSourceLatencySnapshotIsACopy(t *testing.T) {
 	m := NewMetrics()
-	m.IncSourceLatency("horizon", 0)
+	m.IncSourceLatency("pubnet", "horizon", 0)
 	snap := m.SourceLatencyBucketCounts()["horizon"]
-	m.IncSourceLatency("horizon", 0)
+	m.IncSourceLatency("pubnet", "horizon", 0)
 	if snap[0] != 1 {
 		t.Fatalf("snapshot changed after a later observation: %v", snap)
 	}

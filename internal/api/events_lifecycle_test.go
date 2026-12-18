@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -52,11 +53,11 @@ func TestRecordObservationPublishesTransitionOnce(t *testing.T) {
 
 	asset := testAssetValue()
 	first := temporal.Observation{
-		Asset: asset, At: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
+		Network: horizon.PublicNet, Asset: asset, At: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 		Base: mechanics.Clear, Severity: mechanics.Clear,
 	}
 	second := temporal.Observation{
-		Asset: asset, At: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC),
+		Network: horizon.PublicNet, Asset: asset, At: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC),
 		Mechanics: mechanics.MechClawbackEnabled, Base: mechanics.High, Severity: mechanics.High,
 		Accountability: mechanics.AccountabilityVerified,
 	}

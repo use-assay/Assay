@@ -14,6 +14,7 @@ go-test.log
 
 # Rust
 /assay-contracts/target/
+/assay-contracts/scratch/*/target/
 
 # Built contract wasm (make build-contract)
 /assay-contracts/out/
@@ -27,3 +28,6 @@ node_modules/
 
 # Attestation run records written by `make attest`; the operator archives them
 /attest-runs/
+
+# In-browser bundle verifier (make verifier-wasm)
+/build/

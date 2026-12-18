@@ -315,7 +315,7 @@ func TestExposureHasNoAggregateScore(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	wantTop := map[string]bool{
-		"account": true, "total": true, "limit": true, "count": true, "assets": true,
+		"account": true, "network": true, "total": true, "limit": true, "count": true, "assets": true,
 	}
 	for key := range raw {
 		if !wantTop[key] {

@@ -50,7 +50,10 @@ func TestDeescalationWithdrawnListing(t *testing.T) {
 
 	// The typed form must be on the transition too, not only on the standalone
 	// detector: the history API marshals transitions.
-	tr := temporal.Between(before, after)
+	tr, err := temporal.Between(before, after)
+	if err != nil {
+		t.Fatalf("Between: %v", err)
+	}
 	if tr.Deescalation == nil {
 		t.Fatal("the transition carries no de-escalation; the history API would hide it")
 	}

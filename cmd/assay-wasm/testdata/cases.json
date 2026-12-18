@@ -1,0 +1,337 @@
+[
+  {
+    "name": "valid",
+    "file": "valid.tar.gz",
+    "outcome": "ok",
+    "expected": {
+      "outcome": "ok",
+      "verification": {
+        "ok": true,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        }
+      }
+    }
+  },
+  {
+    "name": "valid, matching on-chain hash",
+    "file": "valid.tar.gz",
+    "on_chain": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+    "outcome": "ok",
+    "expected": {
+      "outcome": "ok",
+      "verification": {
+        "ok": true,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        }
+      },
+      "on_chain": {
+        "evidence_hash": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "match": true
+      }
+    }
+  },
+  {
+    "name": "valid, on-chain hash pasted with 0x and upper case",
+    "file": "valid.tar.gz",
+    "on_chain": "0xD5CE8139FDAE447AD1F23E6805463DCA027079DE0A3BBF8FD4C1069BD254C708",
+    "outcome": "ok",
+    "expected": {
+      "outcome": "ok",
+      "verification": {
+        "ok": true,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        }
+      },
+      "on_chain": {
+        "evidence_hash": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "match": true
+      }
+    }
+  },
+  {
+    "name": "valid, different on-chain hash",
+    "file": "valid.tar.gz",
+    "on_chain": "abababababababababababababababababababababababababababababababab",
+    "outcome": "mismatch",
+    "expected": {
+      "outcome": "mismatch",
+      "verification": {
+        "ok": true,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        }
+      },
+      "on_chain": {
+        "evidence_hash": "abababababababababababababababababababababababababababababababab",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "match": false
+      },
+      "errors": [
+        "preimage hashes to d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708, the on-chain evidence_hash is abababababababababababababababababababababababababababababababab: this bundle is not the evidence behind that attestation"
+      ]
+    }
+  },
+  {
+    "name": "valid, malformed on-chain hash",
+    "file": "valid.tar.gz",
+    "on_chain": "not-a-hash",
+    "outcome": "unverifiable",
+    "expected": {
+      "outcome": "unverifiable",
+      "error": "on-chain evidence_hash: attest: malformed evidence_hash: 10 hex characters, want 64"
+    }
+  },
+  {
+    "name": "tampered preimage",
+    "file": "tampered-preimage.tar.gz",
+    "outcome": "mismatch",
+    "expected": {
+      "outcome": "mismatch",
+      "verification": {
+        "ok": false,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd",
+        "digest_match": false,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        },
+        "errors": [
+          "preimage hashes to d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd, manifest claims d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+          "report and preimage disagree: severity 2 vs 0"
+        ]
+      },
+      "errors": [
+        "preimage hashes to d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd, manifest claims d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "report and preimage disagree: severity 2 vs 0"
+      ]
+    }
+  },
+  {
+    "name": "tampered preimage, on-chain hash of the original",
+    "file": "tampered-preimage.tar.gz",
+    "on_chain": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+    "outcome": "mismatch",
+    "expected": {
+      "outcome": "mismatch",
+      "verification": {
+        "ok": false,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd",
+        "digest_match": false,
+        "report_match": true,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        },
+        "errors": [
+          "preimage hashes to d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd, manifest claims d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+          "report and preimage disagree: severity 2 vs 0"
+        ]
+      },
+      "on_chain": {
+        "evidence_hash": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd",
+        "match": false
+      },
+      "errors": [
+        "preimage hashes to d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd, manifest claims d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "report and preimage disagree: severity 2 vs 0",
+        "preimage hashes to d5bd10fc0fed7b3386afba2f7da03c250b4de8579404082efcbfa391781557dd, the on-chain evidence_hash is d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708: this bundle is not the evidence behind that attestation"
+      ]
+    }
+  },
+  {
+    "name": "tampered report",
+    "file": "tampered-report.tar.gz",
+    "outcome": "mismatch",
+    "expected": {
+      "outcome": "mismatch",
+      "verification": {
+        "ok": false,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": false,
+        "responses_match": true,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        },
+        "errors": [
+          "report hash does not match the manifest",
+          "report and preimage disagree: severity 0 vs 2"
+        ]
+      },
+      "errors": [
+        "report hash does not match the manifest",
+        "report and preimage disagree: severity 0 vs 2"
+      ]
+    }
+  },
+  {
+    "name": "tampered response body",
+    "file": "tampered-response.tar.gz",
+    "outcome": "mismatch",
+    "expected": {
+      "outcome": "mismatch",
+      "verification": {
+        "ok": false,
+        "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "computed_digest": "d5ce8139fdae447ad1f23e6805463dca027079de0a3bbf8fd4c1069bd254c708",
+        "digest_match": true,
+        "report_match": true,
+        "responses_match": false,
+        "scanner": "devel",
+        "preimage": {
+          "version": "assay-evidence-v4",
+          "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "checks": [
+            "capability",
+            "mutability",
+            "reputation",
+            "sep1-domain"
+          ],
+          "network": "Test SDF Network ; September 2015",
+          "scanner": "devel"
+        },
+        "errors": [
+          "response GET https://horizon.stellar.org/assets?asset_code=USDC hashes to 0450e609897be1a23a69a3f277273e0d384362ab218c4a7027892313f47e1a8c, manifest claims 090c76e346760573f73a29d785efc708e2fd2f8c484c7455f4fd6dfb09eeb929"
+        ]
+      },
+      "errors": [
+        "response GET https://horizon.stellar.org/assets?asset_code=USDC hashes to 0450e609897be1a23a69a3f277273e0d384362ab218c4a7027892313f47e1a8c, manifest claims 090c76e346760573f73a29d785efc708e2fd2f8c484c7455f4fd6dfb09eeb929"
+      ]
+    }
+  },
+  {
+    "name": "missing preimage",
+    "file": "missing-preimage.tar.gz",
+    "outcome": "unverifiable",
+    "expected": {
+      "outcome": "unverifiable",
+      "error": "bundle: manifest names preimage.txt but the archive has no such file"
+    }
+  },
+  {
+    "name": "unknown format version",
+    "file": "unknown-version.tar.gz",
+    "outcome": "unverifiable",
+    "expected": {
+      "outcome": "unverifiable",
+      "error": "bundle: manifest version 2, this build reads 1"
+    }
+  },
+  {
+    "name": "not a bundle",
+    "file": "not-a-bundle.bin",
+    "outcome": "unverifiable",
+    "expected": {
+      "outcome": "unverifiable",
+      "error": "bundle: bundle is not a gzip archive: gzip: invalid header"
+    }
+  }
+]

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assay — verify an attestation bundle</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #16181d; --muted: #5c6370; --line: #e2e5ea;
+    --panel: #f7f8fa; --accent: #2b5fd9;
+    --ok: #1f7a4d; --bad: #b91c1c; --unknown: #a35f00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --fg: #e8eaed; --muted: #9aa1ad; --line: #2a2e36;
+      --panel: #1b1e24; --accent: #7aa2f7;
+      --ok: #4ade80; --bad: #f87171; --unknown: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2rem 1rem; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .tagline { color: var(--muted); margin: 0 0 1.5rem; }
+  .field { margin: 0 0 1rem; }
+  label { display: block; margin-bottom: .35rem; font-size: .8rem; font-weight: 700; color: var(--muted); }
+  input[type=text] {
+    width: 100%; padding: .6rem .7rem; font: inherit; font-family: ui-monospace, monospace;
+    background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
+  }
+  input[type=file] { font: inherit; color: var(--fg); }
+  .hint { color: var(--muted); font-size: .85rem; margin: .3rem 0 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .verdict { border: 2px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1.5rem 0; background: var(--panel); }
+  .verdict h2 { margin: 0 0 .5rem; font-size: 1.2rem; }
+  .verdict.ok { border-color: var(--ok); } .verdict.ok h2 { color: var(--ok); }
+  .verdict.mismatch { border-color: var(--bad); } .verdict.mismatch h2 { color: var(--bad); }
+  .verdict.unverifiable { border-color: var(--unknown); } .verdict.unverifiable h2 { color: var(--unknown); }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: .75rem 0 0; }
+  dt { color: var(--muted); font-size: .85rem; }
+  dd { margin: 0; font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+  ul { margin: .5rem 0 0; padding-left: 1.2rem; }
+  .status { color: var(--muted); }
+  footer { margin-top: 2rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+  a { color: var(--accent); }
+</style>
+<script src="/verifier/v1/wasm_exec.js"></script>
+</head>
+<body>
+<main>
+  <h1>Verify an attestation bundle</h1>
+  <p class="tagline">Checks an offline bundle (<code>assay attestation -bundle</code>) in this
+  browser, with the same code as <code>assay verify -bundle</code>. The file is read
+  locally and never uploaded.</p>
+
+  <div class="field">
+    <label for="file">Bundle (.tar.gz)</label>
+    <input id="file" type="file" accept=".gz,.tgz,application/gzip">
+  </div>
+  <div class="field">
+    <label for="onchain">On-chain evidence_hash (optional)</label>
+    <input id="onchain" type="text" spellcheck="false" autocomplete="off" placeholder="64 hex characters, with or without 0x">
+    <p class="hint">Paste the <code>evidence_hash</code> the registry holds for this asset to
+    check that this bundle is the evidence behind that attestation. This page does not read
+    the chain itself.</p>
+  </div>
+
+  <p id="status" class="status" aria-live="polite">Loading the verifier…</p>
+  <div id="out" aria-live="polite"></div>
+
+  <footer>
+    The verifier recomputes the digest from the archived preimage and checks every file
+    against the manifest. It proves the bundle is internally consistent and, given an
+    on-chain hash, that it is the attested evidence. It does not re-scan the asset and
+    says nothing about the issuer today. <a href="/">Back to the scanner</a>.
+  </footer>
+</main>
+
+<script>
+// EXPECTED_BUNDLE_FORMAT is the bundle format this page labels. A module that
+// reads another format is refused rather than trusted to mean the same thing.
+const EXPECTED_BUNDLE_FORMAT = 1;
+const MODULE_URL = '/verifier/v1/assay.wasm';
+
+const statusEl = document.getElementById('status');
+const out = document.getElementById('out');
+const fileInput = document.getElementById('file');
+const onChainInput = document.getElementById('onchain');
+let verifier = null;
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function setStatus(text) { statusEl.textContent = text; }
+
+async function load() {
+  if (typeof Go !== 'function') {
+    setStatus('This server does not serve the verifier module. Build it with ' +
+      '`make verifier-wasm` and start assay serve with -verifier-dir. ' +
+      'You can still verify offline with `assay verify -bundle FILE`.');
+    return;
+  }
+  const ready = new Promise(resolve => { globalThis.assayVerifierReady = resolve; });
+  const go = new Go();
+  const resp = await fetch(MODULE_URL);
+  if (!resp.ok) throw new Error('module: HTTP ' + resp.status);
+  const { instance } = await WebAssembly.instantiateStreaming(resp, go.importObject);
+  go.run(instance);
+  await ready;
+  const v = globalThis.assayVerifier;
+  if (!v || v.info.bundle_format !== EXPECTED_BUNDLE_FORMAT) {
+    setStatus('The verifier module reads bundle format ' + String(v && v.info.bundle_format) +
+      '; this page expects ' + EXPECTED_BUNDLE_FORMAT + '. Reload, or verify with the CLI.');
+    return;
+  }
+  verifier = v;
+  setStatus('Ready. Choose a bundle file.');
+}
+
+const HEADINGS = {
+  ok: 'OK — the bundle verifies',
+  mismatch: 'MISMATCH — the bundle does not verify',
+  unverifiable: 'UNVERIFIABLE — no verdict could be reached',
+};
+
+function row(dl, term, value) {
+  if (value === undefined || value === null || value === '') return;
+  dl.append(el('dt', null, term), el('dd', null, value));
+}
+
+function render(result) {
+  const box = el('section', 'verdict ' + result.outcome);
+  box.append(el('h2', null, HEADINGS[result.outcome] || result.outcome));
+  if (result.error) box.append(el('p', null, result.error));
+  const v = result.verification;
+  if (v) {
+    const dl = el('dl');
+    row(dl, 'asset', v.asset);
+    row(dl, 'digest (recomputed)', v.computed_digest);
+    row(dl, 'digest (manifest)', v.digest);
+    row(dl, 'preimage', v.preimage && v.preimage.version);
+    row(dl, 'network', v.preimage && v.preimage.network);
+    row(dl, 'scanner', v.scanner);
+    row(dl, 'report matches', String(v.report_match));
+    row(dl, 'responses match', String(v.responses_match));
+    if (result.on_chain) {
+      row(dl, 'on-chain evidence_hash', result.on_chain.evidence_hash);
+      row(dl, 'on-chain match', String(result.on_chain.match));
+    }
+    box.append(dl);
+  }
+  if (result.errors && result.errors.length) {
+    const ul = el('ul');
+    result.errors.forEach(e => ul.append(el('li', null, e)));
+    box.append(ul);
+  }
+  if (v && v.notes && v.notes.length) {
+    const ul = el('ul');
+    v.notes.forEach(n => ul.append(el('li', null, 'note: ' + n)));
+    box.append(ul);
+  }
+  out.replaceChildren(box);
+}
+
+async function verifySelected() {
+  const file = fileInput.files && fileInput.files[0];
+  if (!file || !verifier) return;
+  setStatus('Verifying ' + file.name + '…');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const onChain = onChainInput.value.trim();
+  const result = onChain ? verifier.verifyBundle(bytes, onChain) : verifier.verifyBundle(bytes);
+  render(result);
+  setStatus('Verified ' + file.name + ' locally.');
+}
+
+fileInput.addEventListener('change', () => { verifySelected(); });
+onChainInput.addEventListener('change', () => { verifySelected(); });
+
+load().catch(err => setStatus('The verifier could not start: ' + String(err.message) +
+  '. You can still verify offline with `assay verify -bundle FILE`.'));
+</script>
+</body>
+</html>

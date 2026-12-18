@@ -287,6 +287,47 @@ func TestUISchemaMismatchServed(t *testing.T) {
 	}
 }
 
+// TestUIIndexSelectsNetworkDefaultingToPubnet pins the network selector (#632):
+// it is part of the form, pubnet is the default, and every network-scoped
+// request the page makes carries the selected network. A page that scanned
+// pubnet but read history or attestation arguments from testnet would show a
+// verdict for one asset beside the history of another.
+func TestUIIndexSelectsNetworkDefaultingToPubnet(t *testing.T) {
+	html := readUISource(t)
+
+	if !strings.Contains(html, `<select id="network" name="network">`) {
+		t.Fatal("ui/index.html has no network selector")
+	}
+	if !strings.Contains(html, `<option value="pubnet" selected`) {
+		t.Error("the network selector does not default to pubnet")
+	}
+	form := html[strings.Index(html, `<form id="f">`):strings.Index(html, `</form>`)]
+	if !strings.Contains(form, `id="network"`) {
+		t.Error("the network selector is not part of the scan form")
+	}
+
+	fetches := regexp.MustCompile(`fetch\((?:'/api/v1/(?:scan|history|attestation)[^;]*|url[^;]*)`).FindAllString(html, -1)
+	if len(fetches) < 3 {
+		t.Fatalf("found %d network-scoped fetches, want scan, attestation and history", len(fetches))
+	}
+	for _, call := range []string{"/api/v1/attestation?asset=", "/api/v1/history?asset=", "/api/v1/scan?asset="} {
+		i := strings.Index(html, call)
+		if i < 0 {
+			t.Fatalf("ui/index.html never requests %s", call)
+		}
+		line := html[i:]
+		line = line[:strings.Index(line, "\n")]
+		if !strings.Contains(line, "networkQuery(") {
+			t.Errorf("request %s does not carry the selected network: %s", call, line)
+		}
+	}
+
+	// The answered network is read from the server's header, not assumed.
+	if !strings.Contains(html, `r.headers.get('X-Assay-Network')`) {
+		t.Error("the page does not show which network answered")
+	}
+}
+
 // TestUIIndexShowsWhyAndDetails pins #769: the UI must render the report
 // fields that explain an undetermined result and who is accountable —
 // accountability_reason, undetermined_by_source, undetermined_rate,

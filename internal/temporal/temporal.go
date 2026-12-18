@@ -31,8 +31,11 @@
 package temporal
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
+	horizon "github.com/use-assay/assay/internal/horizon/horizondata"
 	"github.com/use-assay/assay/internal/mechanics"
 )
 
@@ -44,6 +47,19 @@ import (
 // non-deterministic.
 type Observation struct {
 	Asset mechanics.Asset `json:"asset"`
+	// Network is the Stellar network the observation's facts were read from,
+	// named by its full passphrase, exactly as the report carried it. The same
+	// CODE-ISSUER can exist on pubnet and testnet with different flags (#41),
+	// so an observation is identified by (Network, Asset), never by the asset
+	// alone: Between refuses to compare two observations from different
+	// networks, and the history store keys its sequences by both (#632).
+	//
+	// It is not part of any preimage. The evidence preimage binds the network
+	// from v3 on through the report; this field only scopes where a stored
+	// observation belongs. Empty means the observation predates network
+	// scoping (or was built by hand without one) and is undeclared, not
+	// "pubnet".
+	Network horizon.Network `json:"network,omitempty"`
 	// At is when the observation was taken. Two observations are comparable
 	// only when their times are distinct; see Between.
 	At time.Time `json:"at"`
@@ -84,6 +100,7 @@ type Observation struct {
 func ObservationFromReport(rep *mechanics.Report) Observation {
 	return Observation{
 		Asset:              rep.Asset,
+		Network:            rep.Network,
 		At:                 rep.ScannedAt.Time(),
 		Mechanics:          rep.Mechanics,
 		Base:               rep.Base,
@@ -125,9 +142,14 @@ const (
 // explainable in terms of which input was incomplete.
 type Transition struct {
 	Asset mechanics.Asset `json:"asset"`
-	From  Observation     `json:"from"`
-	To    Observation     `json:"to"`
-	State State           `json:"state"`
+	// Network is the network both observations were read from. It is empty
+	// when neither declared one, and when they declared different networks —
+	// that pair is refused, State is Unknown, and Between returns
+	// ErrCrossNetwork.
+	Network horizon.Network `json:"network,omitempty"`
+	From    Observation     `json:"from"`
+	To      Observation     `json:"to"`
+	State   State           `json:"state"`
 	// Reason explains a non-Valid state in plain language, so a reader is never
 	// told "unknown" without being told what was missing.
 	Reason string `json:"reason,omitempty"`
@@ -165,17 +187,68 @@ type Transition struct {
 	Accountability AccountabilityMovement `json:"accountability"`
 }
 
+// ErrCrossNetwork reports a pair of observations read from two different
+// networks. Match it with errors.Is; the concrete error is a
+// *CrossNetworkError naming both networks.
+//
+// The same CODE-ISSUER can exist on pubnet and testnet with different flags
+// (#41), so a "transition" between a testnet observation and a pubnet one
+// would report a change that never happened on either ledger. The pair is
+// refused rather than compared.
+var ErrCrossNetwork = errors.New("temporal: observations are from different networks")
+
+// CrossNetworkError is the typed form of ErrCrossNetwork.
+type CrossNetworkError struct {
+	From, To horizon.Network
+}
+
+func (e *CrossNetworkError) Error() string {
+	return fmt.Sprintf("temporal: cannot compare an observation from %q with one from %q", e.From, e.To)
+}
+
+// Is makes errors.Is(err, ErrCrossNetwork) match.
+func (e *CrossNetworkError) Is(target error) bool { return target == ErrCrossNetwork }
+
+// crossNetwork reports whether two observations declare different networks.
+// An observation with no declared network predates network scoping; it is not
+// treated as either network, so it never makes a pair cross-network on its
+// own. The history store never holds one (it refuses undeclared observations
+// and un-networked logs), so this leniency only reaches hand-built pairs and
+// reports saved before the field existed.
+func crossNetwork(a, b Observation) bool {
+	return a.Network != "" && b.Network != "" && a.Network != b.Network
+}
+
 // Between derives the transition from one observation to the next.
 //
 // The pair is ordered by time, so a caller that passes the newest observation
 // first still gets a difference in the right direction rather than an inverted
 // one. Two observations at the same instant are not ordered and cannot define a
 // change, so that is reported as Unknown rather than as "no change".
-func Between(from, to Observation) Transition {
+//
+// Two observations from different networks are refused: the transition is
+// returned with State Unknown and a reason, and the error is a
+// *CrossNetworkError (errors.Is(err, ErrCrossNetwork)). No other condition
+// returns an error; Missing and Unknown are answers, not failures.
+func Between(from, to Observation) (Transition, error) {
+	t := between(from, to)
+	if crossNetwork(t.From, t.To) {
+		return t, &CrossNetworkError{From: t.From.Network, To: t.To.Network}
+	}
+	return t, nil
+}
+
+// between is Between without the error, for the helpers in this package that
+// reduce a transition to one axis. A cross-network pair still yields State
+// Unknown there, so no helper can read a difference out of it.
+func between(from, to Observation) Transition {
 	t := Transition{Asset: to.Asset, From: from, To: to}
 
 	if to.At.Before(from.At) {
 		t.From, t.To = to, from
+	}
+	if t.From.Network == t.To.Network {
+		t.Network = t.To.Network
 	}
 
 	switch {
@@ -184,6 +257,13 @@ func Between(from, to Observation) Transition {
 		t.Reason = "fewer than two observations: a transition is the difference " +
 			"between two points in time, and only one is present here. This is " +
 			"not a no-change result."
+		return finish(t)
+	case crossNetwork(t.From, t.To):
+		t.State = Unknown
+		t.Reason = "the observations were read from different networks (" +
+			string(t.From.Network) + " and " + string(t.To.Network) + "). The " +
+			"same asset can exist on both with different flags, so no change " +
+			"can be derived between them. This is not a no-change result."
 		return finish(t)
 	case t.From.At.Equal(t.To.At):
 		t.State = Unknown
@@ -239,11 +319,11 @@ func Of(observations []Observation) Transition {
 		if len(observations) == 1 {
 			only = observations[0]
 		}
-		return Between(only, Observation{})
+		return between(only, Observation{})
 	}
 
 	ordered := ordered(observations)
-	return Between(ordered[len(ordered)-2], ordered[len(ordered)-1])
+	return between(ordered[len(ordered)-2], ordered[len(ordered)-1])
 }
 
 // undeterminedReason names the incomplete side and the checks that did not

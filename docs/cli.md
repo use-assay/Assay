@@ -46,6 +46,8 @@ Commands that scan also accept:
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
   -network NAME            pubnet (default) or testnet; picks the SDF Horizon
                            for that network. serve also reads env ASSAY_NETWORK
+                           serve takes it more than once, as NAME[=URL], to
+                           serve both networks (?network= picks per request)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -83,6 +85,10 @@ The verify command additionally accepts:
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
+  -history-migrate-network NAME
+                          stamp an older -history log, written before
+                          observations named their network, with NAME and
+                          rewrite it; such a log is refused without this
   -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
@@ -95,6 +101,9 @@ The serve command additionally accepts:
                           (env ASSAY_RPC_URL)
   -staleness-window D     attestation age that counts as stale (default: the
                           file's cadence)
+  -verifier-dir DIR       serve the in-browser bundle verifier at /verify from
+                          DIR's assay.wasm and wasm_exec.js (make verifier-wasm;
+                          env ASSAY_VERIFIER_DIR)
 ```
 
 Commands that consume SEP-0042 asset lists (`scan`, `attestation`, `history`,
@@ -152,8 +161,58 @@ Horizon URL is refused at startup.
 Only `serve` reads `ASSAY_NETWORK` as the network to scan. For `verify` and
 `registry-history` the same variable names the registry's network.
 
-One server scans one network. The history log does not record which, so do not
-reuse a `-history` file (the container's `/data` volume) across networks.
+### Serving both networks (`serve -network NAME=URL`)
+
+One `assay serve` can answer for pubnet and testnet at once. Give `-network`
+once per network, optionally with that network's Horizon:
+
+```
+./assay serve -network pubnet -network testnet
+./assay serve -network pubnet=https://horizon.example.org -network testnet=https://horizon-testnet.stellar.org
+```
+
+Each request picks its network with `?network=pubnet|testnet` (the full
+passphrase is accepted too), and pubnet answers when the parameter is absent,
+so a client written for a single-network server sees no change. A network the
+server was not started with is a `400 network_not_configured`, never a silent
+answer from the other ledger. Every network-scoped response names its network
+in the `X-Assay-Network` header and, for history and exposure, in the body.
+See [api.md](api.md#networks).
+
+History, the rate limiter and `/metrics` are keyed by network as well as by
+asset, so the same `CODE-ISSUER` on both networks has two independent
+histories. `/readyz` reports each network separately (see
+[api.md](api.md#get-readyz)).
+
+With more than one `-network`, every network's Horizon comes from its own
+`NAME=URL` or that network's SDF default. `-horizon` and `ASSAY_HORIZON_URL`
+name a single endpoint and would be ambiguous, so they are refused at startup,
+as is `ASSAY_SAC_ADMIN_RPC_URL` (it names one network's RPC). Scheduled
+observation (`-observe`) scans the default network: pubnet when it is served,
+otherwise the first `-network` given. One server started with a single
+`-network` behaves exactly as before.
+
+#### A history log from before networks were recorded
+
+History records now carry the network they were observed on (log record
+version 3). A `-history` file written by an older server has no network, and
+Assay cannot know which ledger it came from, so `serve` refuses to start on
+it rather than guess:
+
+```
+history: log records carry no network: /data/history.jsonl line 1 (log version 2) was written before observations named their network, …
+```
+
+If you know which network the old server scanned (it was pubnet unless you
+started it with `-network testnet` or a testnet Horizon), say so once:
+
+```
+./assay serve -history /data/history.jsonl -history-migrate-network pubnet
+```
+
+The records are stamped and the log is rewritten as version 3 before the
+server starts serving, so later starts need no flag. See
+[history.md](history.md#networks).
 
 ### The Horizon endpoint (`-horizon`)
 

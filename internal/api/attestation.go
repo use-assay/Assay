@@ -42,10 +42,15 @@ func (s *Server) handleAttestation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, ok := s.requestNetwork(w, r)
+	if !ok {
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	rep, scanErr := s.Scanner.ScanWithHolder(ctx, asset, "")
+	rep, scanErr := ns.scanner.ScanWithHolder(ctx, asset, "")
 	if scanErr != nil {
 		if errors.Is(scanErr, horizon.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, apiErr(codeAssetNotFound, "asset not found on the ledger"))

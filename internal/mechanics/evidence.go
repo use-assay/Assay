@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/use-assay/assay/internal/horizon"
+	horizon "github.com/use-assay/assay/internal/horizon/horizondata"
 )
 
 // horizonBaseURL returns the base URL of the Horizon instance that answered

@@ -162,6 +162,19 @@
                        color: var(--accent); margin: 0 0 .5rem; font-weight: 700; }
   .trustline-holder { font-family: ui-monospace, monospace; font-size: .8rem;
                       color: var(--muted); margin-top: .35rem; overflow-wrap: anywhere; }
+  /* The network is part of the question, not a setting: the same CODE-ISSUER
+     can exist on pubnet and testnet with different flags, so the selector sits
+     first in the form and the answered network is stamped on every result. */
+  .field-network { flex: 0 0 13rem; }
+  select {
+    width: 100%; padding: .6rem .7rem; font: inherit; font-weight: 700;
+    background: var(--bg); color: var(--fg); border: 2px solid var(--accent); border-radius: 6px;
+  }
+  .network-badge { display: inline-block; margin: 0 0 .75rem; padding: .2rem .6rem;
+                   border: 1px solid var(--accent); border-radius: 999px; font-size: .8rem;
+                   font-weight: 700; color: var(--accent); }
+  .network-badge.testnet { border-style: dashed; }
+  .verify-link { margin-top: .5rem; }
   /* Language switcher (#620). The page is usable in English, French and
      Spanish; the choice is part of the URL (?lang=) so a shared link opens in
      the language it was shared in. */
@@ -188,6 +201,13 @@
   <div id="compat" role="alert"></div>
 
   <form id="f">
+    <div class="field field-network">
+      <label for="network" data-i18n="form.network.label"></label>
+      <select id="network" name="network">
+        <option value="pubnet" selected data-i18n="network.pubnet"></option>
+        <option value="testnet" data-i18n="network.testnet"></option>
+      </select>
+    </div>
     <div class="field">
       <label for="asset" data-i18n="form.asset.label"></label>
       <input id="asset" name="asset" spellcheck="false" autocomplete="off"
@@ -235,6 +255,12 @@ const MESSAGES = {
     'form.holder.optional': "(optional — G… address, 56 characters)",
     'form.holder.placeholder': "GADDRESS… (optional)",
     'form.scan': "Scan",
+    'form.network.label': "Network",
+    'network.pubnet': "Pubnet (mainnet)",
+    'network.testnet': "Testnet",
+    'network.badge': "Network: {name}",
+    'verify.text': "Have an offline attestation bundle? {link} without trusting this server's answer.",
+    'verify.link': "Verify it in your browser",
     'examples.try': "Try:",
     'footer.text': "Severity describes issuer {capability} only and is never adjusted by reputation. Accountability is reported separately. Reputation data is consumed from StellarExpert and attributed, never re-derived.",
     'footer.capability': "capability",
@@ -358,6 +384,12 @@ const MESSAGES = {
     'form.holder.optional': "(facultatif — adresse G…, 56 caractères)",
     'form.holder.placeholder': "GADRESSE… (facultatif)",
     'form.scan': "Scanner",
+    'form.network.label': "Réseau",
+    'network.pubnet': "Pubnet (réseau principal)",
+    'network.testnet': "Testnet",
+    'network.badge': "Réseau : {name}",
+    'verify.text': "Vous avez un bundle d'attestation hors ligne ? {link} sans faire confiance à la réponse de ce serveur.",
+    'verify.link': "Vérifiez-le dans votre navigateur",
     'examples.try': "Essayez :",
     'footer.text': "La sévérité décrit uniquement la {capability} de l'émetteur et n'est jamais ajustée selon la réputation. La responsabilité est rapportée séparément. Les données de réputation proviennent de StellarExpert et sont attribuées, jamais re-dérivées.",
     'footer.capability': "capacité",
@@ -481,6 +513,12 @@ const MESSAGES = {
     'form.holder.optional': "(opcional — dirección G…, 56 caracteres)",
     'form.holder.placeholder': "GDIRECCIÓN… (opcional)",
     'form.scan': "Escanear",
+    'form.network.label': "Red",
+    'network.pubnet': "Pubnet (red principal)",
+    'network.testnet': "Testnet",
+    'network.badge': "Red: {name}",
+    'verify.text': "¿Tiene un bundle de atestación sin conexión? {link} sin confiar en la respuesta de este servidor.",
+    'verify.link': "Verifíquelo en su navegador",
     'examples.try': "Pruebe:",
     'footer.text': "La severidad describe solo la {capability} del emisor y nunca se ajusta por reputación. La responsabilidad se informa por separado. Los datos de reputación se consumen de StellarExpert y se atribuyen, nunca se vuelven a derivar.",
     'footer.capability': "capacidad",
@@ -649,6 +687,20 @@ function tNodes(key, params) {
 const out = document.getElementById('out');
 const input = document.getElementById('asset');
 const holderInput = document.getElementById('holder');
+const networkSelect = document.getElementById('network');
+// activeNetwork is the network the current scan asked about. The attestation
+// and history panels read it, so they always describe the same ledger as the
+// scan above them even if the selector changes while they load.
+let activeNetwork = 'pubnet';
+function networkQuery(network) { return '&network=' + encodeURIComponent(network); }
+function selectNetwork(value) {
+  networkSelect.value = (value === 'testnet') ? 'testnet' : 'pubnet';
+}
+function networkBadge(answered) {
+  const name = answered || activeNetwork;
+  const label = name === 'testnet' ? t('network.testnet') : (name === 'pubnet' ? t('network.pubnet') : name);
+  return el('p', 'network-badge ' + (name === 'testnet' ? 'testnet' : 'pubnet'), t('network.badge', { name: label }));
+}
 const go = document.getElementById('go');
 const compat = document.getElementById('compat');
 const langSelect = document.getElementById('lang');
@@ -717,6 +769,13 @@ function applyStatic() {
   });
   document.getElementById('footer').replaceChildren(
     ...tNodes('footer.text', { capability: el('strong', null, t('footer.capability')) }));
+  // The offline check: a bundle can be verified in this browser, by the
+  // WebAssembly verifier at /verify, without trusting this server's answer.
+  const verifyLink = el('a', null, t('verify.link'));
+  verifyLink.href = '/verify';
+  const verifyNote = el('p', 'verify-link');
+  verifyNote.append(...tNodes('verify.text', { link: verifyLink }));
+  document.getElementById('footer').append(verifyNote);
   langSelect.value = lang;
 }
 
@@ -850,12 +909,17 @@ function fmtTime(value) {
 function setURL(asset, holder) {
   const url = new URL(window.location.href);
   url.searchParams.set('asset', asset);
+  if (network && network !== 'pubnet') {
+    url.searchParams.set('network', network);
+  } else {
+    url.searchParams.delete('network');
+  }
   if (holder) {
     url.searchParams.set('holder', holder);
   } else {
     url.searchParams.delete('holder');
   }
-  history.pushState({ asset: asset, holder: holder || '' }, '', url);
+  history.pushState({ asset: asset, holder: holder || '', network: network || 'pubnet' }, '', url);
 }
 
 document.querySelectorAll('.ex').forEach(b =>
@@ -867,6 +931,7 @@ window.addEventListener('popstate', () => {
   const params = new URLSearchParams(window.location.search);
   const asset = params.get('asset');
   const holder = params.get('holder') || '';
+  selectNetwork(params.get('network'));
   if (asset) { input.value = asset; holderInput.value = holder; scan(); }
 });
 
@@ -905,7 +970,9 @@ async function scan() {
   }
   holderInputError(null);
 
-  setURL(asset, holder);
+  const network = networkSelect.value;
+  activeNetwork = network;
+  setURL(asset, holder, network);
   // A newer scan supersedes an older one: abort the older request and ignore
   // anything it still delivers, so a slow earlier answer cannot overwrite a
   // later one.
@@ -915,7 +982,7 @@ async function scan() {
   go.disabled = true;
   show(() => note(t('scan.scanning')));
   try {
-    let url = '/api/v1/scan?asset=' + encodeURIComponent(asset);
+    let url = '/api/v1/scan?asset=' + encodeURIComponent(asset) + networkQuery(network);
     if (holder) url += '&holder=' + encodeURIComponent(holder);
     const r = await fetch(url, { signal: scanController.signal });
     if (token !== currentToken) return;
@@ -947,6 +1014,9 @@ async function scan() {
       return;
     }
     await render(body, r.headers.get('X-Assay-Undetermined') === 'true', asset, holder, token);
+    // State which network answered, from the server's own header rather than
+    // from the selector, so the label cannot disagree with the report.
+    if (token === currentToken) out.prepend(networkBadge(r.headers.get('X-Assay-Network')));
   } catch (err) {
     if (err.name === 'AbortError') return;
     if (token !== currentToken) return;
@@ -1222,7 +1292,7 @@ async function attestationSection(asset) {
   const section = el('section', 'attest');
   section.append(el('h2', null, t('attest.heading')));
   try {
-    const r = await fetch('/api/v1/attestation?asset=' + encodeURIComponent(asset));
+    const r = await fetch('/api/v1/attestation?asset=' + encodeURIComponent(asset) + networkQuery(activeNetwork));
     const body = await r.json();
     if (!r.ok) {
       section.append(note(t('attest.unavailable', { reason: String(body.error || r.status) })));
@@ -1271,7 +1341,7 @@ async function historySection(asset) {
   const section = el('section', 'history');
   section.append(el('h2', null, t('history.heading')));
   try {
-    const r = await fetch('/api/v1/history?asset=' + encodeURIComponent(asset));
+    const r = await fetch('/api/v1/history?asset=' + encodeURIComponent(asset) + networkQuery(activeNetwork));
     const h = await r.json();
     if (!r.ok) {
       section.append(note(t('history.unavailable', { reason: String(h.error || r.status) })));
@@ -1365,6 +1435,7 @@ function transitionNode(t0) {
   const params = new URLSearchParams(window.location.search);
   const asset = params.get('asset');
   const holder = params.get('holder') || '';
+  selectNetwork(params.get('network'));
   if (asset && !incompatible) { input.value = asset; holderInput.value = holder; scan(); }
 })();
 </script>

@@ -1,0 +1,17 @@
+{
+  "entrypoints": {
+    "probe_auth_required": {
+      "disk_read_bytes": 92,
+      "instructions": 81363,
+      "mem_bytes": 13023,
+      "write_bytes": 0
+    },
+    "probe_full": {
+      "disk_read_bytes": 92,
+      "instructions": 228411,
+      "mem_bytes": 33838,
+      "write_bytes": 224
+    }
+  },
+  "tolerance_percent": 10
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -28,13 +29,14 @@ func BenchmarkAppend(b *testing.B) {
 			list := make([]temporal.Observation, records)
 			for i := range list {
 				list[i] = temporal.Observation{
+					Network:  horizon.PublicNet,
 					Asset:    asset,
 					At:       base.Add(time.Duration(i) * time.Second),
 					Severity: mechanics.Clear,
 				}
 			}
 			s.mu.Lock()
-			s.byAsset[asset.String()] = list
+			s.byAsset[seriesKey{network: horizon.PublicNet, asset: asset.String()}] = list
 			if err := s.persistLocked(); err != nil {
 				s.mu.Unlock()
 				b.Fatalf("seed persistLocked: %v", err)
@@ -45,6 +47,7 @@ func BenchmarkAppend(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				o := temporal.Observation{
+					Network:  horizon.PublicNet,
 					Asset:    asset,
 					At:       base.Add(time.Duration(records+i) * time.Second),
 					Severity: mechanics.Clear,

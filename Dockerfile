@@ -21,12 +21,22 @@ RUN CGO_ENABLED=0 go build \
         -ldflags='-s -w' \
         -o /out/assay ./cmd/assay
 
+# The in-browser bundle verifier (#631), served at /verify. The Go loader is
+# copied from the same toolchain the module is built with; they must match.
+RUN mkdir -p /out/verifier \
+    && GOOS=js GOARCH=wasm go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags='-s -w' \
+        -o /out/verifier/assay.wasm ./cmd/assay-wasm \
+    && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/verifier/wasm_exec.js
+
 # The history volume's mount point. It is created with the runtime UID/GID so a
 # fresh named volume inherits an owner the non-root process can write to.
 RUN install -d -o 65532 -g 65532 /out/data
 
 # Runtime stage: scratch, with only the binary, CA roots (upstreams are HTTPS),
-# timezone data, and the writable data directory.
+# timezone data, the bundle verifier module, and the writable data directory.
 FROM scratch
 
 LABEL org.opencontainers.image.title="Assay" \
@@ -37,7 +47,12 @@ LABEL org.opencontainers.image.title="Assay" \
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=build /out/assay /assay
+COPY --from=build /out/verifier /verifier
 COPY --from=build --chown=65532:65532 /out/data /data
+
+# assay serve reads the verifier from here; unset it to serve /verify without
+# the module.
+ENV ASSAY_VERIFIER_DIR=/verifier
 
 # Numeric, so the image needs no /etc/passwd and never runs as root.
 USER 65532:65532

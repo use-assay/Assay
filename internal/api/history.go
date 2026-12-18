@@ -50,10 +50,14 @@ const (
 // difference between each consecutive pair — the view a consumer needs to ask
 // "what changed", where /api/v1/scan answers "what is true now".
 type historyResponse struct {
-	Asset  mechanics.Asset `json:"asset"`
-	State  string          `json:"state"`
-	Reason string          `json:"reason,omitempty"`
-	Count  int             `json:"count"`
+	Asset mechanics.Asset `json:"asset"`
+	// Network is the network this history was observed on ("pubnet" or
+	// "testnet"). The same asset on another network has its own history,
+	// returned only by asking for that network.
+	Network string `json:"network"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Count   int    `json:"count"`
 
 	Observations []temporal.Observation `json:"observations"`
 	Transitions  []temporal.Transition  `json:"transitions"`
@@ -109,6 +113,11 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, ok := s.requestNetwork(w, r)
+	if !ok {
+		return
+	}
+
 	limit := defaultHistoryLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -139,13 +148,14 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	all := []temporal.Observation{}
 	retention, maxAssets := 0, 0
 	if s.History != nil {
-		all = s.History.List(asset)
+		all = s.History.List(ns.network, asset)
 		retention = s.History.RetentionLimit()
 		maxAssets = s.History.MaxAssets()
 	}
 
 	resp := historyResponse{
 		Asset:        asset,
+		Network:      NetworkName(ns.network),
 		State:        historyValid,
 		Observations: []temporal.Observation{},
 		Transitions:  []temporal.Transition{},
@@ -199,8 +209,11 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	// Transitions are derived on demand between consecutive observations and
 	// never stored; docs/transitions.md records why.
 	for i := 1; i < len(compared); i++ {
-		resp.Transitions = append(resp.Transitions,
-			temporal.Between(compared[i-1], compared[i]))
+		// Every observation in this sequence was filed under one network,
+		// so Between cannot refuse a pair here; if it ever did, the
+		// refused pair still reports State unknown with its reason.
+		tr, _ := temporal.Between(compared[i-1], compared[i])
+		resp.Transitions = append(resp.Transitions, tr)
 	}
 
 	resp.Count = len(page)

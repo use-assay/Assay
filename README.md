@@ -86,6 +86,7 @@ Call `get_safety`, run the binary, consume the API.
 | [docs/freshness.md](docs/freshness.md) | How old an attestation may be: measured flag-change rates and window guidance per use class |
 | [docs/glossary.md](docs/glossary.md) | Every state Assay reports — severity, accountability, verdict state, `undetermined` — and the state each is most often confused with |
 | [docs/consumer-integration-research.md](docs/consumer-integration-research.md) | Which `get_safety` consumer has the strongest evidence for a reference integration, and why |
+| [docs/sac-capability-probe.md](docs/sac-capability-probe.md) | Which capability bits a contract can verify on chain through the SAC, the prototype probe and its cost, and why it is not adopted |
 | [docs/sep41-token-analysis.md](docs/sep41-token-analysis.md) | What can and cannot be concluded mechanically about a SEP-41 contract token's admin surface |
 
 ### For verifiers

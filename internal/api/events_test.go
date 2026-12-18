@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -182,6 +183,7 @@ func TestEventsStreamDeliversTransition(t *testing.T) {
 	// Append first observation (no transition expected).
 	firstObs := temporal.Observation{
 		Asset:     mechanics.Asset{Code: testCode, Issuer: testIssuer},
+		Network:   horizon.PublicNet,
 		At:        time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 		Mechanics: 0,
 		Base:      mechanics.Clear,
@@ -194,6 +196,7 @@ func TestEventsStreamDeliversTransition(t *testing.T) {
 	// Append second observation (should produce a transition).
 	secondObs := temporal.Observation{
 		Asset:          mechanics.Asset{Code: testCode, Issuer: testIssuer},
+		Network:        horizon.PublicNet,
 		At:             time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC),
 		Mechanics:      mechanics.MechClawbackEnabled,
 		Base:           mechanics.High,
@@ -205,10 +208,10 @@ func TestEventsStreamDeliversTransition(t *testing.T) {
 	}
 
 	// Manually broadcast the transition since we bypassed handleScan.
-	prevList := srv.History.List(mechanics.Asset{Code: testCode, Issuer: testIssuer})
+	prevList := srv.History.List(horizon.PublicNet, mechanics.Asset{Code: testCode, Issuer: testIssuer})
 	if len(prevList) >= 2 {
-		transition := temporal.Between(prevList[len(prevList)-2], prevList[len(prevList)-1])
-		if transition.State == temporal.Valid {
+		transition, err := temporal.Between(prevList[len(prevList)-2], prevList[len(prevList)-1])
+		if err == nil && transition.State == temporal.Valid {
 			srv.BroadcastEventForTest(testAsset, transition)
 		}
 	}

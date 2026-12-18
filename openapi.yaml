@@ -82,6 +82,7 @@ paths:
             unaffected. `max_age` is accepted as an alias; if both are sent,
             `max_age_secs` wins. A value that is not a non-negative integer is
             a 400 (`invalid_param`). See docs/api.md and docs/caching.md.
+        - $ref: '#/components/parameters/Network'
       responses:
         '200':
           description: Successful scan report. May indicate degraded state via header.
@@ -108,6 +109,8 @@ paths:
                 type: string
                 enum: ["true"]
               description: Present and set to "true" if the scan was degraded by a source outage.
+            X-Assay-Network:
+              $ref: '#/components/headers/XAssayNetwork'
           content:
             application/json:
               schema:
@@ -172,9 +175,13 @@ paths:
             Exclusive time cursor. Returns retained observations strictly older
             than this RFC 3339 timestamp, so a caller pages backwards from
             `next_before`.
+        - $ref: '#/components/parameters/Network'
       responses:
         '200':
           description: One page of history in time order, oldest first.
+          headers:
+            X-Assay-Network:
+              $ref: '#/components/headers/XAssayNetwork'
           content:
             application/json:
               schema:
@@ -196,9 +203,13 @@ paths:
           schema:
             type: string
           description: Asset code and issuer (e.g. USDC-GA5Z...)
+        - $ref: '#/components/parameters/Network'
       responses:
         '200':
           description: Attestation arguments, or a refusal reason when not attestable.
+          headers:
+            X-Assay-Network:
+              $ref: '#/components/headers/XAssayNetwork'
           content:
             application/json:
               schema:
@@ -223,14 +234,27 @@ paths:
         observation produces a transition. The stream includes heartbeats every
         15 seconds to keep the connection alive through proxies. Connections are
         capped at 100 concurrent clients per server instance.
+        Each event names the network it was observed on, and a stream only
+        carries transitions observed on the network it was opened for.
+      parameters:
+        - name: asset
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Asset code and issuer (e.g. USDC-GA5Z...)
+        - $ref: '#/components/parameters/Network'
       responses:
         '200':
           description: A stream of transition events in SSE format.
+          headers:
+            X-Assay-Network:
+              $ref: '#/components/headers/XAssayNetwork'
           content:
             text/event-stream:
               schema:
                 type: string
-                description: Each event is a JSON object with asset, transition, and timestamp fields.
+                description: Each event is a JSON object with asset, network ("pubnet" or "testnet"), transition, and timestamp fields.
         '400':
           description: Missing or invalid asset parameter.
           content:
@@ -286,9 +310,13 @@ paths:
             minimum: 0
             default: 0
           description: Index of the first trustline to return for the next page.
+        - $ref: '#/components/parameters/Network'
       responses:
         '200':
           description: One page of per-asset exposure results.
+          headers:
+            X-Assay-Network:
+              $ref: '#/components/headers/XAssayNetwork'
           content:
             application/json:
               schema:
@@ -377,7 +405,92 @@ paths:
             text/html:
               schema:
                 type: string
+  /verify:
+    get:
+      summary: Serve the in-browser bundle verifier page
+      description: >-
+        A page that loads the WebAssembly build of `assay verify -bundle` from
+        `/verifier/v1/` and verifies a bundle file the user picks, entirely in
+        the browser: the bundle is never sent to the server. Served with its
+        own Content-Security-Policy, the only one that allows
+        `wasm-unsafe-eval`. See docs/offline-bundle.md.
+      responses:
+        '200':
+          description: The embedded HTML page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /verifier/v1/assay.wasm:
+    get:
+      summary: The bundle verifier WebAssembly module
+      description: >-
+        Built from cmd/assay-wasm. The path version is the bundle format the
+        module reads. Revalidated by ETag on every use (`Cache-Control:
+        no-cache`).
+      responses:
+        '200':
+          description: The module.
+          content:
+            application/wasm:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Unchanged since the ETag the client holds.
+        '404':
+          description: The server was started without `-verifier-dir`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /verifier/v1/wasm_exec.js:
+    get:
+      summary: The Go WebAssembly loader the module was built with
+      responses:
+        '200':
+          description: The loader script.
+          content:
+            text/javascript:
+              schema:
+                type: string
+        '304':
+          description: Unchanged since the ETag the client holds.
+        '404':
+          description: The server was started without `-verifier-dir`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
+  parameters:
+    Network:
+      name: network
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [pubnet, testnet]
+      description: >-
+        The Stellar network the request is about. The same CODE-ISSUER can
+        exist on both networks with different flags, so scans, history,
+        rate limits and metrics are kept separately per network and a
+        response never mixes them. Omitted means pubnet when the server
+        answers pubnet (the behaviour of every server before this parameter
+        existed), otherwise the only network the server answers. A network
+        the server is not configured for is a 400 with code
+        network_not_configured, never a fallback to another network.
+        `public`, `mainnet` and either network's full passphrase are
+        accepted as aliases. See docs/api.md.
+  headers:
+    XAssayNetwork:
+      description: >-
+        The network this response is about ("pubnet" or "testnet"). Set on
+        every response to a network-scoped request once its network is
+        resolved, including error responses after that point.
+      schema:
+        type: string
+        enum: [pubnet, testnet]
   responses:
     NotFound:
       description: >-
@@ -472,6 +585,7 @@ components:
             - account_not_found
             - upstream_unavailable
             - rate_limited
+            - network_not_configured
     Severity:
       type: string
       description: >-
@@ -760,6 +874,12 @@ components:
       properties:
         asset:
           $ref: '#/components/schemas/Asset'
+        network:
+          type: string
+          description: >-
+            Full passphrase of the Stellar network the observation was read
+            from. Every observation the history store returns carries one;
+            an observation is identified by (network, asset).
         at:
           type: string
           format: date-time
@@ -806,6 +926,12 @@ components:
       properties:
         asset:
           $ref: '#/components/schemas/Asset'
+        network:
+          type: string
+          description: >-
+            Full passphrase of the network both observations were read from.
+            Absent when they declared different networks: that pair is
+            refused with state "unknown" and is never compared.
         from:
           $ref: '#/components/schemas/Observation'
         to:
@@ -895,10 +1021,16 @@ components:
     History:
       type: object
       description: The body of GET /api/v1/history.
-      required: [asset, state, count, observations, transitions, limit, retention, max_assets]
+      required: [asset, network, state, count, observations, transitions, limit, retention, max_assets]
       properties:
         asset:
           $ref: '#/components/schemas/Asset'
+        network:
+          type: string
+          enum: [pubnet, testnet]
+          description: >-
+            The network this history was observed on. The same asset on the
+            other network has its own, independent history.
         state:
           type: string
           description: >-
@@ -950,10 +1082,14 @@ components:
     Exposure:
       type: object
       description: The body of GET /api/v1/exposure.
-      required: [account, total, limit, count, assets]
+      required: [account, network, total, limit, count, assets]
       properties:
         account:
           type: string
+        network:
+          type: string
+          enum: [pubnet, testnet]
+          description: The network the account and its trustlines were read from.
         total:
           type: integer
           description: Credit trustlines on the account (whole listing, not this page).
@@ -1008,6 +1144,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UpstreamStatus'
+        networks:
+          type: array
+          description: >-
+            Readiness per configured network, from that network's upstreams
+            alone. status above combines them: with several networks it is
+            unavailable only when every network is, and degraded when one
+            network is down while another still serves.
+          items:
+            $ref: '#/components/schemas/NetworkReadiness'
         registry_staleness:
           type: object
           description: Informational registry freshness; does not affect readiness status.
@@ -1068,10 +1213,27 @@ components:
               type: integer
             last_error:
               type: string
+    NetworkReadiness:
+      type: object
+      required: [network, status]
+      properties:
+        network:
+          type: string
+          enum: [pubnet, testnet]
+        status:
+          type: string
+          enum: [ready, degraded, unavailable]
+        reason:
+          type: string
+          description: Present when status is not ready.
     UpstreamStatus:
       type: object
-      required: [name, kind, reachable, probe_url]
+      required: [network, name, kind, reachable, probe_url]
       properties:
+        network:
+          type: string
+          enum: [pubnet, testnet]
+          description: The network whose scans read this upstream.
         name:
           type: string
         kind:
@@ -1139,3 +1301,31 @@ components:
         scheduler_failures:
           type: integer
           description: Cumulative count of failed scheduled scans.
+        networks:
+          type: object
+          description: >-
+            Every counter above broken down by network ("pubnet", "testnet").
+            The top-level counters are the sums over networks; the Prometheus
+            rendering carries the network as a label on every scan and source
+            series.
+          additionalProperties:
+            $ref: '#/components/schemas/NetworkMetrics'
+    NetworkMetrics:
+      type: object
+      description: One network's share of the /metrics counters.
+      required: [scan_outcomes, source_failures, source_latency_bucket_counts]
+      properties:
+        scan_outcomes:
+          type: object
+          additionalProperties:
+            type: integer
+        source_failures:
+          type: object
+          additionalProperties:
+            type: integer
+        source_latency_bucket_counts:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: integer

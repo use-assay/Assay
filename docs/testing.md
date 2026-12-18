@@ -171,6 +171,80 @@ body. Reference fixtures the live source no longer serves cannot be refreshed,
 so provenance is what lets a future maintainer tell a stale capture from a
 fabricated one.
 
+## Model-based tests
+
+Some properties are about *sequences*, not states: what a store holds after
+any interleaving of writes, restarts and bound changes, or what a paginated
+endpoint returns at every point in that history. Example-based tests pick a
+handful of interleavings someone thought of. A model-based test generates
+thousands, runs each against the real code **and** against a reference model
+small enough to be obviously right, and compares the two after every
+operation. It is a refinement of style 2 (hand-built state), not a fourth way
+to touch HTTP: no test in this style reaches the network.
+
+The observation history uses it in two layers:
+
+| Test | Real side | Model | Operations |
+| --- | --- | --- | --- |
+| `TestStoreMatchesModel` (`internal/history/model_test.go`) | `history.Store`, file-backed and in memory | per (network, asset) series: a time-sorted slice truncated to the newest `retention`, whole series evicted oldest-latest-first beyond `max_assets`, ties by key | appends with random times (often equal, often out of order), completeness and severities across six series on two networks; restarts, a third of them with different bounds |
+| `TestHistoryHandlerMatchesModel` (`internal/api/history_model_test.go`) | `GET /api/v1/history` on a two-network server whose file-backed store is closed and reopened mid-sequence | the store model plus the handler's paging rule | appends, restarts, single queries (random `network` spelling, `limit`, `before`) and full walks along `next_before` |
+
+After each operation the store test compares every series (`List`, `Len`,
+`AssetCount`, the bounds). The handler test checks the whole response:
+`network` and `X-Assay-Network`, `state`, `count`, the observations in time
+order, `len(transitions) == count-1` on a page with no predecessor (and `count`
+when the page carries the transition into it), each transition's endpoints,
+`next_before`, `retention` and `max_assets`, `latest_at`, and `latest_age_secs`
+clamped to zero for an observation in the future. A walk must reassemble
+exactly the model's history, nothing skipped or repeated.
+
+**Writing one.** The pattern has four parts, and each file is a template:
+
+1. **A generator** — `genStoreOps` / `genAPIOps` — drawing operations from a
+   seeded `math/rand` source. Draw values from small ranges (40 minutes, three
+   assets, bounds of 1–6) so collisions, evictions and boundaries are common,
+   not rare. No property-testing library is used; `math/rand` is enough and a
+   new dependency would need a maintainer decision.
+2. **A model** that states the specification as directly as possible, without
+   sharing code with the implementation. Where the specification is a rule
+   (eviction order, page widening), write the rule, not a copy of the
+   implementation's loop.
+3. **A runner** that returns the first disagreement as an `error` instead of
+   calling `t.Fatal`, so the same sequence can be rerun.
+4. **A shrinker** that removes operations, in halving chunks and then one at
+   a time, while the sequence still fails, and a failure message that prints
+   the seed and the shrunk list, numbered, ready to paste into a fixed
+   regression test.
+
+A failure looks like this (the counterexample `TestStoreMatchesModel` found
+on its first run, now `TestReopenWithLowerAssetBoundKeepsWholeHistories`):
+
+```
+store disagrees with the model (seed 1797505891854531300, sequence 0, file-backed true; rerun with ASSAY_MODEL_SEED=1797505891854531300)
+shrunk to 4 ops: after step 3 reopen(retention=5, max_assets=1): testnet/USDC: store holds 1 observations [26m0s/bits=5], model 2 [9m0s/bits=1 26m0s/bits=5]
+   0. append(pubnet/USDZ, t+12m, bits=0, sev=1, undetermined)
+   1. append(testnet/USDC, t+26m, bits=5, sev=1)
+   2. append(testnet/USDC, t+9m, bits=1, sev=0)
+   3. reopen(retention=5, max_assets=1)
+```
+
+**Seeds.** Each run draws a fresh seed and logs it, so CI keeps exploring new
+sequences; `ASSAY_MODEL_SEED` replays one exactly:
+
+```sh
+go test ./internal/history/ ./internal/api/ -run Model -count=1
+ASSAY_MODEL_SEED=1797505891854531300 go test ./internal/history/ -run Model -count=1 -v
+```
+
+**Budget.** Both tests together run thousands of operations in a few seconds
+(`-short` runs a quarter of them). File-backed appends rewrite the log and cost
+milliseconds on some filesystems, so the store test runs most operations
+against the in-memory store, which shares the insert and eviction code, and
+keeps the file-backed sequences short but dense with restarts.
+
+When a model test finds a bug, fix it, keep the shrunk sequence as a named
+regression test, and leave the random test in place to find the next one.
+
 ## Choosing a style
 
 - Does the subject under test touch HTTP? → **Style 1.**
@@ -178,6 +252,9 @@ fabricated one.
   combination, an invariant? → **Style 2.**
 - Is the property whether the severity model's judgement is right on real
   assets? → **Style 3.**
+- Is the property about every *sequence* of operations — what a store holds
+  after any mix of writes and restarts, what pagination returns at any point?
+  → a [model-based test](#model-based-tests) on top of style 2.
 
 Verify what exists before writing:
 

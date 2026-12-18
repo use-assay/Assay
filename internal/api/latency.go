@@ -14,13 +14,14 @@ import (
 type latencyTransport struct {
 	next    http.RoundTripper
 	metrics *Metrics
+	network string
 	source  string
 }
 
 func (t *latencyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := t.next.RoundTrip(req)
-	t.metrics.IncSourceLatency(t.source, time.Since(start))
+	t.metrics.IncSourceLatency(t.network, t.source, time.Since(start))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", t.source, err)
 	}
@@ -28,8 +29,8 @@ func (t *latencyTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 // instrumentClient wraps c's transport so every request it makes is timed under
-// source. A nil client is left alone.
-func instrumentClient(c *http.Client, m *Metrics, source string) {
+// source on network. A nil client is left alone.
+func instrumentClient(c *http.Client, m *Metrics, network, source string) {
 	if c == nil || m == nil {
 		return
 	}
@@ -37,27 +38,33 @@ func instrumentClient(c *http.Client, m *Metrics, source string) {
 	if next == nil {
 		next = http.DefaultTransport
 	}
-	c.Transport = &latencyTransport{next: next, metrics: m, source: source}
+	c.Transport = &latencyTransport{next: next, metrics: m, network: network, source: source}
 }
 
 // instrumentSources times the scanner's upstream fetchers. It runs once, when
 // the handler is built, so a scanner swapped in after NewServer (as the serve
-// command does) is still covered.
+// command does) is still covered. Each network's scanner is timed under its
+// own network label.
 func (s *Server) instrumentSources() {
-	sc := s.Scanner
-	if sc == nil || s.Metrics == nil {
+	if s.Metrics == nil {
 		return
 	}
-	if sc.Horizon != nil {
-		instrumentClient(sc.Horizon.HTTP, s.Metrics, "horizon")
-	}
-	if sc.Expert != nil {
-		instrumentClient(sc.Expert.HTTP, s.Metrics, "stellar.expert")
-	}
-	if sc.Toml != nil {
-		instrumentClient(sc.Toml.HTTP, s.Metrics, "stellar.toml")
-	}
-	if sc.Lists != nil {
-		instrumentClient(sc.Lists.HTTP, s.Metrics, "asset-list")
+	for _, ns := range s.scanners() {
+		sc, network := ns.scanner, NetworkName(ns.network)
+		if sc == nil {
+			continue
+		}
+		if sc.Horizon != nil {
+			instrumentClient(sc.Horizon.HTTP, s.Metrics, network, "horizon")
+		}
+		if sc.Expert != nil {
+			instrumentClient(sc.Expert.HTTP, s.Metrics, network, "stellar.expert")
+		}
+		if sc.Toml != nil {
+			instrumentClient(sc.Toml.HTTP, s.Metrics, network, "stellar.toml")
+		}
+		if sc.Lists != nil {
+			instrumentClient(sc.Lists.HTTP, s.Metrics, network, "asset-list")
+		}
 	}
 }

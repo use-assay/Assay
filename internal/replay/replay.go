@@ -26,37 +26,25 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/use-assay/assay/internal/replay/recording"
 )
 
-// ManifestVersion is the on-disk format version. A reader that does not
-// recognize the version refuses rather than guessing: a mis-decoded response
-// is a silently wrong scan.
-const ManifestVersion = 1
+// The recording index is defined in package recording, which has no network
+// code, and re-exported here unchanged; see that package for documentation.
+type (
+	// Entry is recording.Entry.
+	Entry = recording.Entry
+	// Manifest is recording.Manifest.
+	Manifest = recording.Manifest
+)
 
-// ManifestName is the manifest's fixed filename inside a recording directory.
-const ManifestName = "manifest.json"
-
-// Entry is one recorded request/response pair.
-//
-// Only what a replay needs to answer identically is stored: method, URL,
-// status, content type and the exact response body bytes. Request and
-// response headers beyond the content type are not stored — no fetcher in
-// Assay reads them, and keeping the recording minimal keeps it reviewable.
-type Entry struct {
-	Method      string `json:"method"`
-	URL         string `json:"url"`
-	Status      int    `json:"status"`
-	ContentType string `json:"content_type,omitempty"`
-	Body        string `json:"body"`
-	RecordedAt  string `json:"recorded_at"`
-}
-
-// Manifest is the index of a recording directory.
-type Manifest struct {
-	Version    int     `json:"version"`
-	RecordedAt string  `json:"recorded_at"`
-	Entries    []Entry `json:"entries"`
-}
+const (
+	// ManifestVersion is the on-disk format version.
+	ManifestVersion = recording.ManifestVersion
+	// ManifestName is the manifest's fixed filename inside a recording directory.
+	ManifestName = recording.ManifestName
+)
 
 // key identifies a request the way the replayer matches it: method and full
 // URL. Everything a fetcher varies on in Assay is in the URL.

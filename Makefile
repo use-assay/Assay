@@ -57,6 +57,27 @@ build: ## Build the scanner into ./assay
 build-release: ## Build the scanner reproducibly (trimpath, no VCS stamp, CGO off)
 	CGO_ENABLED=0 go build -trimpath -buildvcs=false -o $(BINARY) ./cmd/assay
 
+# The in-browser bundle verifier (cmd/assay-wasm, #631). verifier-wasm builds
+# the module and copies the Go loader it was built with next to it; serve it
+# with `assay serve -verifier-dir $(VERIFIER_DIR)`. The size check builds the
+# module and compares its gzipped size with cmd/assay-wasm/size-baseline.json
+# (record a deliberate change with UPDATE_WASM_SIZE_BASELINE=1). The
+# conformance target runs the module under Node against the fixtures the
+# native verifier is tested with.
+VERIFIER_DIR ?= build/verifier
+.PHONY: verifier-wasm verifier-wasm-size verifier-wasm-conformance
+
+verifier-wasm: ## Build the in-browser bundle verifier into $(VERIFIER_DIR)
+	mkdir -p $(VERIFIER_DIR)
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o $(VERIFIER_DIR)/assay.wasm ./cmd/assay-wasm
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(VERIFIER_DIR)/wasm_exec.js
+
+verifier-wasm-size: ## Check the verifier module's gzipped size against its baseline
+	ASSAY_WASM_SIZE=1 go test -count=1 -run TestModuleSizeWithinBaseline -v ./cmd/assay-wasm/
+
+verifier-wasm-conformance: verifier-wasm ## Run the wasm verifier under Node against the native fixtures
+	node cmd/assay-wasm/conformance.mjs $(VERIFIER_DIR)/wasm_exec.js $(VERIFIER_DIR)/assay.wasm
+
 test: ## Run the Go tests with -race and -shuffle=on
 	go test -race -shuffle=on $(PKG)
 

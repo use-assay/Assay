@@ -265,6 +265,34 @@ jobs:
       - name: compare independent encoder with Go
         run: make test-preimage
 
+  # The in-browser bundle verifier (#631) is the same Go code as
+  # `assay verify -bundle`, compiled to WebAssembly. The Go tests hold the
+  # native verifier and the CLI to cmd/assay-wasm/testdata/cases.json; this job
+  # runs the built module under Node, the way a browser loads it, and holds it
+  # to the same file, so wasm == native. It also checks the gzipped module size
+  # against cmd/assay-wasm/size-baseline.json (budget 3 MiB). Node is part of
+  # the runner image and is checked explicitly, as python3 is above, so a
+  # missing runtime cannot turn the job into a silent pass.
+  verifier-wasm:
+    name: WebAssembly bundle verifier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: require node 20 or later
+        run: node -e 'const m = +process.versions.node.split(".")[0]; if (m < 20) { console.error("node " + process.version + " is too old"); process.exit(1) } console.log("node " + process.version)'
+
+      - name: conformance (wasm == native)
+        run: make verifier-wasm-conformance
+
+      - name: module size
+        run: make verifier-wasm-size
+
   # The scanner is the instrument every attestation comes from. CI already
   # pins the toolchain it is built with, but nothing checked that two builds of
   # the same commit produce the same bytes -- which is what lets anyone rebuild

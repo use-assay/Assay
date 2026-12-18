@@ -32,7 +32,7 @@ type AccountabilityMovement struct {
 // observations. It is the same value Between puts in Transition.Accountability,
 // exposed as a standalone detector for callers that only need this axis.
 func AccountabilityTransition(from, to Observation) AccountabilityMovement {
-	return Between(from, to).Accountability
+	return between(from, to).Accountability
 }
 
 // accountabilityMovement projects a transition's ordered pair onto the

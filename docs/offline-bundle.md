@@ -14,7 +14,8 @@ bundle preserves what the scanner actually read, so a verifier can answer (1)
 without a network, without a fresh scan, and without trusting the attester.
 
 This document specifies the bundle written by `assay attestation -bundle` and
-checked by `assay verify -bundle` (issue #465).
+checked by `assay verify -bundle` (issue #465), and by the same verifier in a
+browser at `/verify` ([In the browser](#in-the-browser), issue #631).
 
 ## Commands
 
@@ -115,6 +116,96 @@ produce the archived digest. If that digest equals the on-chain
 
 Freshness remains a separate check against `attested_at`. A perfectly verified
 bundle can describe evidence from a year ago.
+
+## In the browser
+
+The same verifier runs in a browser. `cmd/assay-wasm` compiles the code behind
+`verify -bundle` (`internal/bundle`, `internal/attest`, `internal/mechanics`)
+to WebAssembly, and `assay serve` serves it at **`/verify`**: pick a bundle
+file, optionally paste the on-chain `evidence_hash`, and the page shows the
+verdict. The file is read by the browser and is never uploaded.
+
+```sh
+make verifier-wasm                          # build/verifier/{assay.wasm,wasm_exec.js}
+./assay serve -verifier-dir build/verifier  # then open http://localhost:8080/verify
+```
+
+The container image builds the module and sets `ASSAY_VERIFIER_DIR`, so
+`/verify` works there out of the box. Without a module the page still loads
+and says how to get one.
+
+**Same verdict, same classes.** The module returns a `bundle.Result` with one
+of the three outcome classes `verify -bundle` reports, which are defined once
+in `internal/bundle` and used by both:
+
+| Outcome | Meaning | `verify -bundle` exit |
+| --- | --- | --- |
+| `ok` | every check above passed (and the on-chain hash, if given, is the digest) | 0 |
+| `mismatch` | the bundle was read and something in it does not match | 1 |
+| `unverifiable` | not a bundle this build reads, or a malformed on-chain hash: no verdict | 4 |
+
+**The on-chain comparison.** The bundle carries no chain state, so "is this
+the evidence behind the attestation on chain?" needs the chain's
+`evidence_hash`. The page takes it as text (from `assay verify`, the registry,
+or an explorer; with or without `0x`) and compares it with the digest it
+recomputed: equal is `ok`, different is `mismatch`. The page does not read the
+chain itself, for the reason in the threat model below.
+
+**Conformance.** `cmd/assay-wasm/testdata/` holds one valid bundle, copies
+tampered in each way a verifier must notice (preimage, report, response body),
+inputs it must refuse to judge (missing file, unknown format, not an archive)
+and on-chain cases (matching, `0x`-prefixed, different, malformed). Each case's
+expected result is in `cases.json`, and three implementations are held to it:
+`bundle.Check` natively, `assay verify -bundle` by exit code and JSON verdict,
+and the built module under Node in CI (`make verifier-wasm-conformance`). The
+module's gzipped size is checked against `cmd/assay-wasm/size-baseline.json`
+(about 1.3 MB; the budget is 3 MiB) by `make verifier-wasm-size`.
+
+### Threat model
+
+The verifier is worth running in a browser only if the browser does not have to
+trust the server that served it. What it does and does not defend against:
+
+- **It cannot reach a network.** Nothing in the module's import graph can open
+  a connection or start a process: no `net` (beyond the parsing-only
+  `net/url` and `net/netip`), `net/http`, `crypto/tls` or `os/exec`, for the
+  browser build and the host build alike. `TestVerifierImportGraphHasNoNetwork`
+  enforces it; the scanner's data types were split into net-free packages
+  (`internal/*/…data`, `internal/replay/recording`) so the verifier could
+  import them without the HTTP clients. A verifier that could fetch could be
+  made to agree with whatever it fetched. The page's only request is the
+  module itself.
+- **The bundle never leaves the machine.** The page reads the file with the
+  File API and passes the bytes to the module. There is no form
+  (`form-action 'none'`), and the page's script makes no request but the
+  module fetch, which `TestVerifyPageIsSafeAndLocal` checks.
+- **WebAssembly is allowed on one page only.** Compiling a module needs
+  `'wasm-unsafe-eval'`. Only `/verify` carries it, in its own policy
+  (`script-src 'self' 'wasm-unsafe-eval'` plus the page's pinned inline
+  script). The scanner UI's policy allows neither; a test checks that the
+  scanner UI, the API and the module routes carry no WebAssembly allowance. `'wasm-unsafe-eval'` permits
+  compiling WebAssembly, not JavaScript `eval`.
+- **It does not remove trust in the server that served it.** A malicious
+  server can serve a malicious page or module that says `ok` to anything. That
+  is the same position as running a binary someone else built. For a verdict
+  that does not depend on the server, build the module yourself from a
+  verified checkout (`make verifier-wasm`, built with `-trimpath` and the
+  toolchain `go.mod` pins) and serve it locally, or run `assay verify -bundle`
+  from a binary you verified ([verifying.md](verifying.md), step 0). The
+  in-browser verifier saves installing a CLI; it does not replace verifying
+  the verifier.
+- **A stale module cannot misjudge a new format.** The module is served from
+  `/verifier/v1/`, where `v1` is the bundle format it reads, and it reports
+  that format; the page refuses a module reading a format it does not expect,
+  and the module refuses a bundle whose manifest names another format.
+- **The on-chain hash is only as good as where you read it.** The comparison
+  proves the bundle is the evidence behind *the hash you pasted*. Read it from
+  the registry yourself (`assay verify`, `stellar contract invoke … get_safety`)
+  rather than from the same place that gave you the bundle.
+
+Everything under [What it proves, and what it does not](#what-it-proves-and-what-it-does-not)
+applies unchanged: a verified bundle shows what was read and that it produced
+the digest, not that it is current.
 
 ## Publishing and redistribution
 

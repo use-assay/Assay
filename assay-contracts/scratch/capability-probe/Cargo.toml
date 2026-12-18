@@ -1,0 +1,20 @@
+[package]
+name = "assay-capability-probe"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Research prototype (#629): reads which MECH_* capability bits a Stellar Asset Contract exposes on chain. Not deployed; see docs/sac-capability-probe.md."
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+soroban-sdk = "29.0.1"
+# The MECH_* bit layout, shared with the registry ABI so a probe result and an
+# attestation are compared bit for bit.
+assay-gate = { path = "../../crates/assay-gate" }
+
+[dev-dependencies]
+soroban-sdk = { version = "29.0.1", features = ["testutils"] }
+serde_json = "1"

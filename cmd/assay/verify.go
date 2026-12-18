@@ -444,7 +444,9 @@ func verifyBundle(path string, asJSON bool, w io.Writer) (int, error) {
 		}
 	}
 
-	if !v.OK {
+	// The outcome classes are bundle.Classify's, shared with the WebAssembly
+	// verifier (cmd/assay-wasm) so the two cannot disagree about a bundle.
+	if bundle.Classify(v) == bundle.OutcomeMismatch {
 		return exitMismatch, nil
 	}
 	return exitSuccess, nil

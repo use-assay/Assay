@@ -370,6 +370,13 @@ func sep42Network(n horizon.Network) string {
 	return "public"
 }
 
+// ResolveNetwork names the network this scanner reads, by the same rule every
+// scan applies: the declared Network and the Horizon endpoint must agree, and
+// a combination that cannot name exactly one network is an error rather than
+// a default. A server answering several networks uses it to file each
+// scanner under the ledger it actually reads.
+func (s *Scanner) ResolveNetwork() (horizon.Network, error) { return s.resolveNetwork() }
+
 // resolveNetwork decides which network a scan is on.
 //
 // The declared network and the Horizon endpoint must agree, and every

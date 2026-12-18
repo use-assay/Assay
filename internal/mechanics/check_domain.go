@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/use-assay/assay/internal/sep1"
+	sep1 "github.com/use-assay/assay/internal/sep1/sep1data"
 )
 
 // DomainCheck performs reciprocal SEP-1 domain verification.

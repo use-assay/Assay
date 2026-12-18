@@ -147,7 +147,13 @@ func diffReports(fromPath, toPath string, fromRep, toRep *mechanics.Report) (*di
 		return nil, fmt.Errorf("diff: %s: %w", toPath, err)
 	}
 
-	t := temporal.Between(from, to)
+	t, err := temporal.Between(from, to)
+	if err != nil {
+		// Two reports of the same CODE-ISSUER read from different networks
+		// describe two different assets (#41). A diff between them would
+		// report changes that happened on neither ledger, so it is refused.
+		return nil, fmt.Errorf("diff: %s and %s: %w", fromPath, toPath, err)
+	}
 	res := &diffResult{
 		From:            fromPath,
 		To:              toPath,
@@ -183,6 +189,7 @@ func observationFromSavedReport(rep *mechanics.Report) (temporal.Observation, er
 	}
 	return temporal.Observation{
 		Asset:              rep.Asset,
+		Network:            rep.Network,
 		At:                 rep.ScannedAt.Time(),
 		Mechanics:          m,
 		Base:               rep.Base,

@@ -24,7 +24,7 @@ import (
 	"github.com/use-assay/assay/internal/version"
 )
 
-//go:embed ui/index.html
+//go:embed ui/index.html ui/verify.html
 var uiFS embed.FS
 
 // Request deadlines for the scan endpoints. The production HTTP server's
@@ -42,7 +42,16 @@ type Scanner interface {
 
 // Server serves scan results and recorded observation history.
 type Server struct {
+	// Scanner answers a server built for one network: the network it reads is
+	// the only one served, and a request naming another is refused. It is
+	// ignored when Networks is set.
 	Scanner *scan.Scanner
+	// Networks maps each network this server answers to the scanner that reads
+	// it (#632). A request selects one with ?network=; when it names none, the
+	// default is pubnet if configured, else the only configured network. Each
+	// scanner owns its own reputation and asset-list caches, so a cached answer
+	// read for one network is never served for another.
+	Networks map[horizon.Network]*scan.Scanner
 	// History stores one observation per successful scan. It is a pointer so a
 	// caller can replace the default in-memory store with a file-backed one
 	// (history.Open) or with a pre-seeded store in a test.
@@ -62,6 +71,10 @@ type Server struct {
 	// at GET /metrics. Nil-safe: the handlers treat a nil Metrics as
 	// "nothing counted", never as a crash.
 	Metrics *Metrics
+	// Verifier is the built in-browser bundle verifier GET /verify loads from
+	// VerifierPath (#631). Nil serves the page with a 404 for the module, which
+	// the page explains; assay serve -verifier-dir sets it.
+	Verifier *VerifierModule
 	// ExposureLimiter rate-limits GET /api/v1/exposure per client address.
 	// When nil, Handler installs a default bucket — nil means "apply the
 	// default", never "allow unlimited"; an exposure endpoint without a
@@ -89,8 +102,9 @@ type Server struct {
 	// headers are trusted for client key extraction in rate limiters.
 	// When empty, X-Forwarded-For is never trusted and RemoteAddr is used directly.
 	TrustedProxies []*net.IPNet
-	// eventsClients holds active SSE client channels.
-	eventsClients map[chan []byte]struct{}
+	// eventsClients holds active SSE client channels and the network each one
+	// subscribed to, so a testnet stream never carries a pubnet transition.
+	eventsClients map[chan []byte]horizon.Network
 	// eventsMu protects eventsClients.
 	eventsMu sync.Mutex
 	// recordMu serializes RecordObservation so the previous observation read
@@ -129,6 +143,9 @@ var Routes = []string{
 	"GET /metrics",
 	"GET /healthz",
 	"GET /readyz",
+	"GET /verify",
+	"GET /verifier/v1/assay.wasm",
+	"GET /verifier/v1/wasm_exec.js",
 	"GET /",
 }
 
@@ -158,7 +175,7 @@ func (s *Server) Handler() http.Handler {
 	if s.EventsLimiter == nil {
 		s.EventsLimiter = NewEventsLimiter(defaultEventsMaxClients)
 	}
-	s.eventsClients = make(map[chan []byte]struct{})
+	s.eventsClients = make(map[chan []byte]horizon.Network)
 	s.initShutdown()
 
 	// Liveness and readiness are separate endpoints on purpose: /healthz says
@@ -182,8 +199,11 @@ func (s *Server) Handler() http.Handler {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("ok"))
 		},
-		"GET /readyz": s.handleReadyz,
-		"GET /":       s.handleUI,
+		"GET /readyz":                   s.handleReadyz,
+		"GET /verify":                   s.handleVerifyPage,
+		"GET /verifier/v1/assay.wasm":   s.handleVerifierWASM,
+		"GET /verifier/v1/wasm_exec.js": s.handleVerifierLoader,
+		"GET /":                         s.handleUI,
 	}
 
 	for _, route := range Routes {
@@ -375,6 +395,7 @@ func (l *EventsLimiter) Release() {
 // eventMessage is the JSON structure sent over SSE.
 type eventMessage struct {
 	Asset      string              `json:"asset"`
+	Network    string              `json:"network"`
 	Transition temporal.Transition `json:"transition"`
 	Timestamp  time.Time           `json:"timestamp"`
 }
@@ -386,12 +407,18 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, ok := s.requestNetwork(w, r)
+	if !ok {
+		return
+	}
+	scanner := ns.scanner
+
 	ctx, cancel := context.WithTimeout(r.Context(), DefaultScanTimeout)
 	defer cancel()
 
 	// A CODE-ISSUER input is parsed locally; a C… contract input is resolved
 	// through Stellar RPC and accepted only after its SAC address round-trips.
-	asset, err := s.Scanner.ResolveAsset(ctx, raw)
+	asset, err := scanner.ResolveAsset(ctx, raw)
 	if err != nil {
 		if errors.Is(err, scan.ErrBadAsset) || errors.Is(err, scan.ErrNativeAsset) || errors.Is(err, scan.ErrNotSAC) {
 			writeJSON(w, http.StatusBadRequest, apiErr(codeInvalidAsset, err.Error()))
@@ -430,14 +457,14 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		ctx = stellarexpert.WithMaxAge(ctx, *maxAge)
 	}
 
-	report, err := s.Scanner.ScanWithHolder(ctx, asset, holder)
+	report, err := scanner.ScanWithHolder(ctx, asset, holder)
 
 	// One outcome line per scan, exactly once, with the request identifier
 	// the middleware stamped on this request. The status recorded here is
 	// the one the handler is about to write for this scan — derived by the
 	// same decision the answer below makes, so the log joins against the
 	// access log without guessing.
-	s.logScanOutcome(r.Context(), report, err, s.scanStatusFor(report, err), asset.String())
+	s.logScanOutcome(r.Context(), report, err, s.scanStatusFor(report, err), asset.String(), ns.network)
 
 	if err != nil {
 		if errors.Is(err, horizon.ErrNotFound) {
@@ -455,8 +482,16 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.History != nil {
-		if err := s.RecordObservation(asset.String(), temporal.ObservationFromReport(report)); err != nil {
-			s.Log.Error("history append failed", "asset", asset.String(), "err", err)
+		obs := temporal.ObservationFromReport(report)
+		if obs.Network == "" {
+			// The scanner that produced the report reads exactly this network
+			// (resolveNetwork guarantees it for every successful scan), so
+			// this names the ledger rather than guessing one.
+			obs.Network = ns.network
+		}
+		if err := s.RecordObservation(asset.String(), obs); err != nil {
+			s.Log.Error("history append failed", "asset", asset.String(),
+				"network", NetworkName(obs.Network), "err", err)
 		}
 	}
 
@@ -470,10 +505,16 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // RecordObservation appends one observation to the history store and, when it
-// differs from the previous observation for the same asset, publishes the
-// transition to connected SSE clients. It is the single write path for both
-// manual scans and scheduled observation, so every recorded transition is
-// published exactly once regardless of which path recorded it.
+// differs from the previous observation for the same asset on the same
+// network, publishes the transition to the SSE clients subscribed to that
+// network. It is the single write path for both manual scans and scheduled
+// observation, so every recorded transition is published exactly once
+// regardless of which path recorded it.
+//
+// obs.Network must name the ledger the observation was read from: the history
+// is keyed by (network, asset), and the store refuses an observation without
+// one rather than guessing, so a testnet scan never derives a transition from
+// a pubnet observation.
 func (s *Server) RecordObservation(asset string, obs temporal.Observation) error {
 	if s.History == nil {
 		return nil
@@ -482,7 +523,7 @@ func (s *Server) RecordObservation(asset string, obs temporal.Observation) error
 	defer s.recordMu.Unlock()
 
 	var prev temporal.Observation
-	prevList := s.History.List(obs.Asset)
+	prevList := s.History.List(obs.Network, obs.Asset)
 	if len(prevList) > 0 {
 		prev = prevList[len(prevList)-1]
 	}
@@ -490,9 +531,9 @@ func (s *Server) RecordObservation(asset string, obs temporal.Observation) error
 		return fmt.Errorf("append observation history: %w", err)
 	}
 	if !prev.At.IsZero() {
-		transition := temporal.Between(prev, obs)
-		if transition.State == temporal.Valid {
-			s.broadcastEvent(asset, transition)
+		transition, err := temporal.Between(prev, obs)
+		if err == nil && transition.State == temporal.Valid {
+			s.broadcastEvent(obs.Network, asset, transition)
 		}
 	}
 	return nil
@@ -536,6 +577,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, ok := s.requestNetwork(w, r)
+	if !ok {
+		return
+	}
+
 	// Enforce client cap.
 	if !s.EventsLimiter.Acquire() {
 		writeJSON(w, http.StatusTooManyRequests, apiErr(codeRateLimited, "too many SSE connections"))
@@ -559,7 +605,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	clientCh := make(chan []byte, 10)
 
 	s.eventsMu.Lock()
-	s.eventsClients[clientCh] = struct{}{}
+	s.eventsClients[clientCh] = ns.network
 	s.eventsMu.Unlock()
 
 	// Clean up on disconnect.
@@ -599,17 +645,21 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// broadcastEvent sends a transition event to all connected SSE clients.
-func (s *Server) broadcastEvent(asset string, transition temporal.Transition) {
+// broadcastEvent sends a transition event to every connected SSE client
+// subscribed to the network the transition was observed on.
+func (s *Server) broadcastEvent(network horizon.Network, asset string, transition temporal.Transition) {
 	s.eventsMu.Lock()
 	clients := make([]chan []byte, 0, len(s.eventsClients))
-	for ch := range s.eventsClients {
-		clients = append(clients, ch)
+	for ch, subscribed := range s.eventsClients {
+		if subscribed == network {
+			clients = append(clients, ch)
+		}
 	}
 	s.eventsMu.Unlock()
 
 	msg := eventMessage{
 		Asset:      asset,
+		Network:    NetworkName(network),
 		Transition: transition,
 		Timestamp:  time.Now().UTC(),
 	}
@@ -632,9 +682,17 @@ func (s *Server) broadcastEvent(asset string, transition temporal.Transition) {
 }
 
 // BroadcastEventForTest allows tests to broadcast a transition event.
-// This is a test-only helper that calls the internal broadcastEvent.
+// This is a test-only helper that calls the internal broadcastEvent. The event
+// goes to the transition's network, or to the default network when the
+// transition names none.
 func (s *Server) BroadcastEventForTest(asset string, transition temporal.Transition) {
-	s.broadcastEvent(asset, transition)
+	network := transition.Network
+	if network == "" {
+		if ns, ok := s.defaultNetwork(); ok {
+			network = ns.network
+		}
+	}
+	s.broadcastEvent(network, asset, transition)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

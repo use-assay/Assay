@@ -11,6 +11,7 @@ import (
 
 	"github.com/use-assay/assay/internal/api"
 	"github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -113,6 +114,11 @@ func getHistoryQuery(t *testing.T, srv *api.Server, query string) (*httptest.Res
 
 func mustAppend(t *testing.T, srv *api.Server, o temporal.Observation) {
 	t.Helper()
+	// These tests are about one network; an observation that does not say
+	// otherwise was read from pubnet, the server's default network.
+	if o.Network == "" {
+		o.Network = horizon.PublicNet
+	}
 	if err := srv.History.Append(o); err != nil {
 		t.Fatalf("Append: %v", err)
 	}

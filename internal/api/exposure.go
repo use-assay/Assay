@@ -46,6 +46,8 @@ const (
 // needed to walk a large account.
 type exposureResponse struct {
 	Account string `json:"account"`
+	// Network is the network the account and its trustlines were read from.
+	Network string `json:"network"`
 	// Total is the number of credit trustlines the account holds, known
 	// because one /accounts fetch lists all of them; it is the size of the
 	// whole listing, not of this page.
@@ -114,6 +116,11 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, ok := s.requestNetwork(w, r)
+	if !ok {
+		return
+	}
+
 	limit := defaultExposureLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -146,7 +153,7 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	trustlines, err := s.Scanner.Horizon.Trustlines(ctx, baseAccount)
+	trustlines, err := ns.scanner.Horizon.Trustlines(ctx, baseAccount)
 	if err != nil {
 		if errors.Is(err, horizon.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, apiErr(codeAccountNotFound, "account not found on the ledger"))
@@ -168,12 +175,13 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 
 	resp := exposureResponse{
 		Account: account,
+		Network: NetworkName(ns.network),
 		Total:   len(trustlines),
 		Limit:   limit,
 		Assets:  []exposureAsset{},
 	}
 
-	entries, next := s.scanExposurePage(ctx, account, trustlines[start:end])
+	entries, next := s.scanExposurePage(ctx, ns.scanner, account, trustlines[start:end])
 	resp.Assets = append(resp.Assets, entries...)
 	if next < end-start {
 		resume := start + next
@@ -196,9 +204,10 @@ type exposureResult struct {
 	finished bool
 }
 
-// scanExposurePage scans a page of trustlines with bounded concurrency and
-// returns the entries to serve, in page order, and the page-relative index of
-// the first trustline not served (len(trustlines) when every one was).
+// scanExposurePage scans a page of trustlines with bounded concurrency, using
+// the scanner of the network the request named, and returns the entries to
+// serve, in page order, and the page-relative index of the first trustline not
+// served (len(trustlines) when every one was).
 //
 // Workers take trustlines in ascending order and write each result into its
 // own index, so the page order is the trustline order whatever order the
@@ -214,7 +223,7 @@ type exposureResult struct {
 // back (undetermined, with its reason), and the cursor moves past it, so a
 // caller is never stuck re-requesting an asset that cannot be answered within
 // one page deadline. That is the behavior the sequential loop always had.
-func (s *Server) scanExposurePage(ctx context.Context, account string, trustlines []horizon.TrustlineBalance) ([]exposureAsset, int) {
+func (s *Server) scanExposurePage(ctx context.Context, scanner *scan.Scanner, account string, trustlines []horizon.TrustlineBalance) ([]exposureAsset, int) {
 	n := len(trustlines)
 	results := make([]exposureResult, n)
 
@@ -242,7 +251,7 @@ func (s *Server) scanExposurePage(ctx context.Context, account string, trustline
 				if i >= n {
 					return
 				}
-				entry := s.exposureFor(ctx, account, trustlines[i])
+				entry := s.exposureFor(ctx, scanner, account, trustlines[i])
 				results[i] = exposureResult{entry: entry, started: true, finished: ctx.Err() == nil}
 			}
 		}()
@@ -267,7 +276,7 @@ func (s *Server) scanExposurePage(ctx context.Context, account string, trustline
 // per-asset answer. A scan error becomes an undetermined entry with the error
 // as its reason — the asset is held, so silence would read as absence of a
 // finding, and absence of a finding is exactly what must not be inferred.
-func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.TrustlineBalance) exposureAsset {
+func (s *Server) exposureFor(ctx context.Context, scanner *scan.Scanner, account string, tl horizon.TrustlineBalance) exposureAsset {
 	asset := mechanics.Asset{Code: tl.AssetCode, Issuer: tl.AssetIssuer}
 	entry := exposureAsset{
 		Asset:              asset,
@@ -275,7 +284,7 @@ func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.Tru
 		UndeterminedChecks: []string{},
 	}
 
-	report, err := s.Scanner.ScanWithHolder(ctx, asset, account)
+	report, err := scanner.ScanWithHolder(ctx, asset, account)
 	if err != nil {
 		entry.Undetermined = true
 		entry.Reason = err.Error()
@@ -305,7 +314,9 @@ func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.Tru
 // silently.
 func (s *Server) withExposureLimit(limiter *RateLimiter, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := s.ClientKey(r)
+		// Keyed by network as well as client: each network's upstreams are
+		// separate services, so testnet traffic must not spend pubnet's budget.
+		key := s.networkKey(r) + "|" + s.ClientKey(r)
 		ok, retry := limiter.Allow(key)
 		if !ok {
 			secs := int64(retry / time.Second)
@@ -329,7 +340,9 @@ func (s *Server) withExposureLimit(limiter *RateLimiter, next http.HandlerFunc) 
 // User-Agent from a single client. A refused caller is told when to retry.
 func (s *Server) withScanLimit(limiter *RateLimiter, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := s.ClientKey(r)
+		// Keyed by network as well as client: each network's upstreams are
+		// separate services, so testnet traffic must not spend pubnet's budget.
+		key := s.networkKey(r) + "|" + s.ClientKey(r)
 		ok, retry := limiter.Allow(key)
 		if !ok {
 			secs := int64(retry / time.Second)

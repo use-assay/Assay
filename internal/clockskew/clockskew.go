@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/use-assay/assay/internal/clockskew/skewdata"
 )
 
 // Threshold is the maximum tolerated absolute difference between an upstream
@@ -16,16 +18,9 @@ const Threshold = 5 * time.Minute
 
 type recorderKey struct{}
 
-// Observation describes one upstream Date header beyond the skew threshold.
-// Times use Assay's canonical UTC, whole-second representation.
-type Observation struct {
-	Source           string `json:"source"`
-	URL              string `json:"url"`
-	ServerTime       string `json:"server_time"`
-	ObservedAt       string `json:"observed_at"`
-	SkewSeconds      int64  `json:"skew_seconds"`
-	ThresholdSeconds int64  `json:"threshold_seconds"`
-}
+// Observation describes one upstream Date header beyond the skew threshold. It
+// is defined in skewdata, which has no network code, and re-exported here.
+type Observation = skewdata.Observation
 
 // Recorder collects clock-skew observations made during one scan.
 type Recorder struct {

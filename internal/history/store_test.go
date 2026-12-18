@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -20,9 +21,14 @@ const (
 
 func at(day int) time.Time { return time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC) }
 
+// pub is the network every observation in these tests is read from, unless a
+// test says otherwise.
+const pub = horizon.PublicNet
+
 func obs(code, issuer string, t time.Time, bits mechanics.Mechanic) temporal.Observation {
 	return temporal.Observation{
 		Asset:     mechanics.Asset{Code: code, Issuer: issuer},
+		Network:   pub,
 		At:        t,
 		Mechanics: bits,
 		Severity:  mechanics.Clear,
@@ -33,7 +39,7 @@ func obs(code, issuer string, t time.Time, bits mechanics.Mechanic) temporal.Obs
 // "no observations" for a nil-marshalled null.
 func TestStoreEmpty(t *testing.T) {
 	s := history.New()
-	got := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := s.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if got == nil {
 		t.Fatal("List returned nil; an empty history must be an empty slice, not null")
 	}
@@ -51,7 +57,7 @@ func TestStoreAppendAndListAreOrderedByTime(t *testing.T) {
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(1), 0))
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(2), mechanics.MechAuthRevocable))
 
-	got := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := s.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if len(got) != 3 {
 		t.Fatalf("List returned %d observations, want 3", len(got))
 	}
@@ -67,10 +73,10 @@ func TestStoreKeepsAssetsSeparate(t *testing.T) {
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(1), 0))
 	mustAppend(t, s, obs("USDC", usdcIssuer, at(1), mechanics.MechAuthRevocable))
 
-	if n := s.Len(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer}); n != 1 {
+	if n := s.Len(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer}); n != 1 {
 		t.Fatalf("AQUA has %d observations, want 1", n)
 	}
-	got := s.List(mechanics.Asset{Code: "USDC", Issuer: usdcIssuer})
+	got := s.List(pub, mechanics.Asset{Code: "USDC", Issuer: usdcIssuer})
 	if len(got) != 1 || got[0].Asset.Code != "USDC" {
 		t.Fatalf("USDC history = %+v, want a single USDC observation", got)
 	}
@@ -81,10 +87,10 @@ func TestStoreListReturnsCopy(t *testing.T) {
 	s := history.New()
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(1), 0))
 
-	got := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := s.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	got[0].Mechanics = mechanics.MechClawbackEnabled
 
-	again := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	again := s.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if again[0].Mechanics != 0 {
 		t.Fatal("mutating the returned slice edited the stored observation")
 	}
@@ -97,7 +103,7 @@ func TestStoreRetentionDropsOldest(t *testing.T) {
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(2), 0))
 	mustAppend(t, s, obs("AQUA", aquaIssuer, at(3), 0))
 
-	got := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := s.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if len(got) != 2 {
 		t.Fatalf("retention kept %d observations, want 2", len(got))
 	}
@@ -127,14 +133,14 @@ func TestStoreFileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	got := second.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := second.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if len(got) != 2 {
 		t.Fatalf("reopened store has %d AQUA observations, want 2", len(got))
 	}
 	if got[0].At != at(1) || got[1].At != at(2) {
 		t.Fatalf("reopened store lost time order: %v, %v", got[0].At, got[1].At)
 	}
-	if n := second.Len(mechanics.Asset{Code: "USDC", Issuer: usdcIssuer}); n != 1 {
+	if n := second.Len(pub, mechanics.Asset{Code: "USDC", Issuer: usdcIssuer}); n != 1 {
 		t.Fatalf("reopened store has %d USDC observations, want 1", n)
 	}
 	if err := second.Close(); err != nil {
@@ -162,7 +168,7 @@ func TestStoreFileRetentionPersists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	got := reopened.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := reopened.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if len(got) != 2 {
 		t.Fatalf("reopened with %d observations, want the 2 retained ones", len(got))
 	}
@@ -243,7 +249,7 @@ func TestStoreFilePersistsAccountability(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer func() { _ = reopened.Close() }()
-	got := reopened.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	got := reopened.List(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
 	if len(got) != 1 || got[0].Accountability != mechanics.AccountabilityVerified {
 		t.Fatalf("accountability lost on reopen: %+v", got)
 	}
@@ -269,13 +275,13 @@ func TestStoreGlobalAssetBoundEvictsLeastRecentlyObserved(t *testing.T) {
 	if n := s.AssetCount(); n != 2 {
 		t.Fatalf("store keeps %d assets, want the global bound of 2", n)
 	}
-	if n := s.Len(usdc); n != 0 {
+	if n := s.Len(pub, usdc); n != 0 {
 		t.Fatalf("USDC kept %d observations, want the least recently observed asset evicted", n)
 	}
-	if n := s.Len(aqua); n != 2 {
+	if n := s.Len(pub, aqua); n != 2 {
 		t.Fatalf("AQUA kept %d observations, want its full per-asset history", n)
 	}
-	if n := s.Len(testX); n != 1 {
+	if n := s.Len(pub, testX); n != 1 {
 		t.Fatalf("TESTX kept %d observations, want 1", n)
 	}
 	if got := s.MaxAssets(); got != 2 {
@@ -364,7 +370,7 @@ func TestStoreGlobalBoundAppliesOnOpen(t *testing.T) {
 		t.Fatalf("reopened store keeps %d assets, want 2", n)
 	}
 	// The oldest observation belongs to AQUA, so AQUA is the asset evicted.
-	if n := narrow.Len(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer}); n != 0 {
+	if n := narrow.Len(pub, mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer}); n != 0 {
 		t.Fatalf("AQUA kept %d observations, want the oldest-observed asset evicted", n)
 	}
 	mustAppend(t, narrow, obs("KALE", aquaIssuer, at(9), 0))

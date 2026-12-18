@@ -10,8 +10,8 @@ import (
 
 func TestMetricsJSONDefault(t *testing.T) {
 	srv := NewServer(nil)
-	srv.Metrics.IncOutcome("complete")
-	srv.Metrics.IncSourceFailure("horizon")
+	srv.Metrics.IncOutcome("pubnet", "complete")
+	srv.Metrics.IncSourceFailure("pubnet", "horizon")
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -39,7 +39,7 @@ func TestMetricsJSONDefault(t *testing.T) {
 
 func TestMetricsPrometheusFormatParam(t *testing.T) {
 	srv := NewServer(nil)
-	srv.Metrics.IncOutcome("complete")
+	srv.Metrics.IncOutcome("pubnet", "complete")
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics?format=prometheus", nil)
@@ -56,7 +56,7 @@ func TestMetricsPrometheusFormatParam(t *testing.T) {
 
 func TestMetricsPrometheusAcceptHeader(t *testing.T) {
 	srv := NewServer(nil)
-	srv.Metrics.IncOutcome("complete")
+	srv.Metrics.IncOutcome("pubnet", "complete")
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -105,15 +105,15 @@ func TestMetricsPrometheusGolden(t *testing.T) {
 	srv := NewServer(nil)
 
 	// Populate counts out of order to ensure alphabetical sorting
-	srv.Metrics.IncOutcome("undetermined")
-	srv.Metrics.IncOutcome("complete")
-	srv.Metrics.IncOutcome("complete")
-	srv.Metrics.IncOutcome("not_found")
-	srv.Metrics.IncOutcome("upstream_failure")
+	srv.Metrics.IncOutcome("pubnet", "undetermined")
+	srv.Metrics.IncOutcome("pubnet", "complete")
+	srv.Metrics.IncOutcome("pubnet", "complete")
+	srv.Metrics.IncOutcome("pubnet", "not_found")
+	srv.Metrics.IncOutcome("pubnet", "upstream_failure")
 
 	// Include label value needing escaping: backslash, quotes, and newline
-	srv.Metrics.IncSourceFailure("horizon")
-	srv.Metrics.IncSourceFailure("custom\\source\"with\nescapes")
+	srv.Metrics.IncSourceFailure("pubnet", "horizon")
+	srv.Metrics.IncSourceFailure("pubnet", "custom\\source\"with\nescapes")
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics?format=prometheus", nil)
@@ -125,14 +125,14 @@ func TestMetricsPrometheusGolden(t *testing.T) {
 
 	const expectedGolden = `# HELP assay_scan_outcomes_total Scan results per outcome class.
 # TYPE assay_scan_outcomes_total counter
-assay_scan_outcomes_total{class="complete"} 2
-assay_scan_outcomes_total{class="not_found"} 1
-assay_scan_outcomes_total{class="undetermined"} 1
-assay_scan_outcomes_total{class="upstream_failure"} 1
+assay_scan_outcomes_total{network="pubnet",class="complete"} 2
+assay_scan_outcomes_total{network="pubnet",class="not_found"} 1
+assay_scan_outcomes_total{network="pubnet",class="undetermined"} 1
+assay_scan_outcomes_total{network="pubnet",class="upstream_failure"} 1
 # HELP assay_source_failures_total Scans whose report recorded that source as not having answered.
 # TYPE assay_source_failures_total counter
-assay_source_failures_total{source="custom\\source\"with\nescapes"} 1
-assay_source_failures_total{source="horizon"} 1
+assay_source_failures_total{network="pubnet",source="custom\\source\"with\nescapes"} 1
+assay_source_failures_total{network="pubnet",source="horizon"} 1
 # HELP assay_scheduler_last_start_age_seconds Seconds since the last scheduled observation started; -1 if none.
 # TYPE assay_scheduler_last_start_age_seconds gauge
 assay_scheduler_last_start_age_seconds -1

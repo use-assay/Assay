@@ -66,6 +66,8 @@ export interface paths {
                      * @example 0
                      */
                     max_age_secs?: number;
+                    /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+                    network?: components["parameters"]["Network"];
                 };
                 header?: never;
                 path?: never;
@@ -82,6 +84,7 @@ export interface paths {
                         "X-Assay-Oldest-Evidence-Age"?: number;
                         /** @description Present and set to "true" if the scan was degraded by a source outage. */
                         "X-Assay-Undetermined"?: "true";
+                        "X-Assay-Network": components["headers"]["XAssayNetwork"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -138,6 +141,8 @@ export interface paths {
                     limit?: number;
                     /** @description Exclusive time cursor. Returns retained observations strictly older than this RFC 3339 timestamp, so a caller pages backwards from `next_before`. */
                     before?: string;
+                    /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+                    network?: components["parameters"]["Network"];
                 };
                 header?: never;
                 path?: never;
@@ -148,6 +153,7 @@ export interface paths {
                 /** @description One page of history in time order, oldest first. */
                 200: {
                     headers: {
+                        "X-Assay-Network": components["headers"]["XAssayNetwork"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -187,6 +193,8 @@ export interface paths {
                 query: {
                     /** @description Asset code and issuer (e.g. USDC-GA5Z...) */
                     asset: string;
+                    /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+                    network?: components["parameters"]["Network"];
                 };
                 header?: never;
                 path?: never;
@@ -197,6 +205,7 @@ export interface paths {
                 /** @description Attestation arguments, or a refusal reason when not attestable. */
                 200: {
                     headers: {
+                        "X-Assay-Network": components["headers"]["XAssayNetwork"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -246,11 +255,16 @@ export interface paths {
         };
         /**
          * Server-sent events stream for capability, severity, and accountability transitions
-         * @description Opens a long-lived SSE connection that pushes a message whenever a stored observation produces a transition. The stream includes heartbeats every 15 seconds to keep the connection alive through proxies. Connections are capped at 100 concurrent clients per server instance.
+         * @description Opens a long-lived SSE connection that pushes a message whenever a stored observation produces a transition. The stream includes heartbeats every 15 seconds to keep the connection alive through proxies. Connections are capped at 100 concurrent clients per server instance. Each event names the network it was observed on, and a stream only carries transitions observed on the network it was opened for.
          */
         get: {
             parameters: {
-                query?: never;
+                query: {
+                    /** @description Asset code and issuer (e.g. USDC-GA5Z...) */
+                    asset: string;
+                    /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+                    network?: components["parameters"]["Network"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -260,6 +274,7 @@ export interface paths {
                 /** @description A stream of transition events in SSE format. */
                 200: {
                     headers: {
+                        "X-Assay-Network": components["headers"]["XAssayNetwork"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -324,6 +339,8 @@ export interface paths {
                     limit?: number;
                     /** @description Index of the first trustline to return for the next page. */
                     cursor?: number;
+                    /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+                    network?: components["parameters"]["Network"];
                 };
                 header?: never;
                 path?: never;
@@ -334,6 +351,7 @@ export interface paths {
                 /** @description One page of per-asset exposure results. */
                 200: {
                     headers: {
+                        "X-Assay-Network": components["headers"]["XAssayNetwork"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -545,6 +563,152 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serve the in-browser bundle verifier page
+         * @description A page that loads the WebAssembly build of `assay verify -bundle` from `/verifier/v1/` and verifies a bundle file the user picks, entirely in the browser: the bundle is never sent to the server. Served with its own Content-Security-Policy, the only one that allows `wasm-unsafe-eval`. See docs/offline-bundle.md.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The embedded HTML page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verifier/v1/assay.wasm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The bundle verifier WebAssembly module
+         * @description Built from cmd/assay-wasm. The path version is the bundle format the module reads. Revalidated by ETag on every use (`Cache-Control: no-cache`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The module. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/wasm": string;
+                    };
+                };
+                /** @description Unchanged since the ETag the client holds. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The server was started without `-verifier-dir`. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verifier/v1/wasm_exec.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Go WebAssembly loader the module was built with */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The loader script. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/javascript": string;
+                    };
+                };
+                /** @description Unchanged since the ETag the client holds. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The server was started without `-verifier-dir`. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -583,7 +747,7 @@ export interface components {
              * @description Stable machine-readable identifier for the error type. Consumers should branch on this field, not on the error message.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "missing_param" | "invalid_asset" | "invalid_holder" | "invalid_param" | "asset_not_found" | "account_not_found" | "upstream_unavailable" | "rate_limited";
+            code: "not_found" | "method_not_allowed" | "missing_param" | "invalid_asset" | "invalid_holder" | "invalid_param" | "asset_not_found" | "account_not_found" | "upstream_unavailable" | "rate_limited" | "network_not_configured";
         };
         /**
          * @description The severity level name. The order is part of the contract: a level never renumbers within a schema version (docs/api-versioning.md). "unevaluated" means the issuer flags were never read and is never a permissive answer.
@@ -727,6 +891,8 @@ export interface components {
         /** @description One recorded scan, as retained by the history store: the report's verdict fields plus the full mechanic bitset. */
         Observation: {
             asset: components["schemas"]["Asset"];
+            /** @description Full passphrase of the Stellar network the observation was read from. Every observation the history store returns carries one; an observation is identified by (network, asset). */
+            network?: string;
             /** Format: date-time */
             at: string;
             /** @description The full mechanic bitset the report carried, as a number. */
@@ -741,6 +907,8 @@ export interface components {
         /** @description The derived difference between two consecutive observations. A state other than "valid" means no comparison could be made; it never means "no change". */
         Transition: {
             asset: components["schemas"]["Asset"];
+            /** @description Full passphrase of the network both observations were read from. Absent when they declared different networks: that pair is refused with state "unknown" and is never compared. */
+            network?: string;
             from: components["schemas"]["Observation"];
             to: components["schemas"]["Observation"];
             /** @enum {string} */
@@ -789,6 +957,11 @@ export interface components {
         History: {
             asset: components["schemas"]["Asset"];
             /**
+             * @description The network this history was observed on. The same asset on the other network has its own, independent history.
+             * @enum {string}
+             */
+            network: "pubnet" | "testnet";
+            /**
              * @description The completeness of the history, not of any request. "missing" is an explicit empty result, never a 404.
              * @enum {string}
              */
@@ -821,6 +994,11 @@ export interface components {
         /** @description The body of GET /api/v1/exposure. */
         Exposure: {
             account: string;
+            /**
+             * @description The network the account and its trustlines were read from.
+             * @enum {string}
+             */
+            network: "pubnet" | "testnet";
             /** @description Credit trustlines on the account (whole listing, not this page). */
             total: number;
             /** @description Page size actually applied. */
@@ -849,6 +1027,8 @@ export interface components {
             checked_at: string;
             age_secs: number;
             upstreams: components["schemas"]["UpstreamStatus"][];
+            /** @description Readiness per configured network, from that network's upstreams alone. status above combines them: with several networks it is unavailable only when every network is, and degraded when one network is down while another still serves. */
+            networks?: components["schemas"]["NetworkReadiness"][];
             /** @description Informational registry freshness; does not affect readiness status. */
             registry_staleness?: {
                 /** @enum {string} */
@@ -883,7 +1063,20 @@ export interface components {
                 last_error?: string;
             };
         };
+        NetworkReadiness: {
+            /** @enum {string} */
+            network: "pubnet" | "testnet";
+            /** @enum {string} */
+            status: "ready" | "degraded" | "unavailable";
+            /** @description Present when status is not ready. */
+            reason?: string;
+        };
         UpstreamStatus: {
+            /**
+             * @description The network whose scans read this upstream.
+             * @enum {string}
+             */
+            network: "pubnet" | "testnet";
             name: string;
             /** @enum {string} */
             kind: "horizon" | "consumed";
@@ -920,6 +1113,22 @@ export interface components {
             scheduler_last_success_age_seconds?: number;
             /** @description Cumulative count of failed scheduled scans. */
             scheduler_failures?: number;
+            /** @description Every counter above broken down by network ("pubnet", "testnet"). The top-level counters are the sums over networks; the Prometheus rendering carries the network as a label on every scan and source series. */
+            networks?: {
+                [key: string]: components["schemas"]["NetworkMetrics"];
+            };
+        };
+        /** @description One network's share of the /metrics counters. */
+        NetworkMetrics: {
+            scan_outcomes: {
+                [key: string]: number;
+            };
+            source_failures: {
+                [key: string]: number;
+            };
+            source_latency_bucket_counts: {
+                [key: string]: number[];
+            };
         };
     };
     responses: {
@@ -947,9 +1156,15 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description The Stellar network the request is about. The same CODE-ISSUER can exist on both networks with different flags, so scans, history, rate limits and metrics are kept separately per network and a response never mixes them. Omitted means pubnet when the server answers pubnet (the behaviour of every server before this parameter existed), otherwise the only network the server answers. A network the server is not configured for is a 400 with code network_not_configured, never a fallback to another network. `public`, `mainnet` and either network's full passphrase are accepted as aliases. See docs/api.md. */
+        Network: "pubnet" | "testnet";
+    };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description The network this response is about ("pubnet" or "testnet"). Set on every response to a network-scoped request once its network is resolved, including error responses after that point. */
+        XAssayNetwork: "pubnet" | "testnet";
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;

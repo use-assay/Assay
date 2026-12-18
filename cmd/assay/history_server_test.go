@@ -11,6 +11,7 @@ import (
 
 	"github.com/use-assay/assay/internal/api"
 	historystore "github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -21,6 +22,8 @@ func historyServer(t *testing.T, obs ...temporal.Observation) *httptest.Server {
 	srv := api.NewServer(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	store := historystore.New()
 	for _, o := range obs {
+		// The server under test answers pubnet; these observations were read there.
+		o.Network = horizon.PublicNet
 		if err := store.Append(o); err != nil {
 			t.Fatalf("append: %v", err)
 		}

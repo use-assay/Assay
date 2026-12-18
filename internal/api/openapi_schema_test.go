@@ -48,8 +48,10 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		// The readiness response, per upstream.
 		{"Readiness", reflect.TypeOf(Readiness{})},
 		{"UpstreamStatus", reflect.TypeOf(UpstreamStatus{})},
+		{"NetworkReadiness", reflect.TypeOf(NetworkReadiness{})},
 		// The metrics counters.
 		{"Metrics", reflect.TypeOf(metricsBody{})},
+		{"NetworkMetrics", reflect.TypeOf(NetworkMetrics{})},
 		// The version metadata the embedded UI checks before rendering.
 		{"Meta", reflect.TypeOf(Meta{})},
 	} {

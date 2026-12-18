@@ -160,6 +160,33 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
   `?lang=`. API values (severity, accountability, state) are unchanged and
   untranslated, and so is the JSON API
   ([#620](https://github.com/use-assay/Assay/issues/620)).
+- **2026-12-17 — one server for pubnet and testnet.** `assay serve -network
+  pubnet[=URL] -network testnet[=URL]` serves both networks; every
+  network-scoped endpoint takes `?network=` (pubnet by default, so existing
+  clients see no change) and an unserved network is `400
+  network_not_configured`. Responses name their network (`X-Assay-Network`,
+  and `network` in history, exposure, events, observations and transitions);
+  history, the exposure limiter and `/metrics` (a `network` label, plus a
+  per-network `networks` object) are keyed by network; `/readyz` reports each
+  network and is `unavailable` only when every network is. History records are
+  now log version 3 and carry their network: an older `-history` log is
+  refused at startup unless `-history-migrate-network pubnet|testnet` stamps
+  and rewrites it. `temporal.Between` refuses to compare observations from
+  different networks. The UI gains a network selector (#632).
+- **2026-12-17 — bundle verification in the browser.** `GET /verify` runs the
+  WebAssembly build of `assay verify -bundle` (`cmd/assay-wasm`, served from
+  `/verifier/v1/` with `-verifier-dir`, built into the container image) on a
+  bundle the user picks, with an optional on-chain `evidence_hash` comparison;
+  the bundle never leaves the browser. The page has its own CSP, the only one
+  allowing `'wasm-unsafe-eval'`. Outcome classes (`ok`, `mismatch`,
+  `unverifiable`) are now defined once in `internal/bundle` and shared with
+  the CLI, whose exit codes are unchanged (#631).
+- **2026-12-17 — history store bounds applied whole on reopen.** Reopening a
+  `-history` log under a lower asset bound could evict an asset on the
+  strength of a half-loaded history and leave another truncated; and a log
+  trimmed by lower bounds kept the trimmed records on disk, so a later start
+  with higher bounds brought them back. Both found by the new model-based
+  tests (#630).
 - **2026-12-17 — contract holders.** `holder=` on `GET /api/v1/scan` accepts
   a `C…` contract. Its balance entry in the asset's Stellar Asset Contract is
   read over Stellar RPC and reported with the trustline reasoning, attributed

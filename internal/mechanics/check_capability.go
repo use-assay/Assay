@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/use-assay/assay/internal/horizon"
+	horizon "github.com/use-assay/assay/internal/horizon/horizondata"
 )
 
 // CapabilityCheck derives severity from the issuer's authorization flags.

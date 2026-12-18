@@ -80,6 +80,8 @@ const (
 
 // upstream is one third-party source /readyz reports on.
 type upstream struct {
+	// Network is the short name of the network this upstream serves.
+	Network string
 	// Name is the identifier the report uses, matching the Source labels the
 	// evidence already carries ("horizon", "stellar.expert/*").
 	Name string
@@ -105,19 +107,28 @@ type upstream struct {
 // evidence a report carries.
 func probeEndpoints(s *Server) []upstream {
 	var ups []upstream
-	if s.Scanner != nil {
-		if s.Scanner.Horizon != nil {
+	// One set per configured network, in the server's fixed network order: a
+	// server answering pubnet and testnet reads two Horizons, and either can
+	// be down while the other serves.
+	for _, ns := range s.scanners() {
+		network := NetworkName(ns.network)
+		if ns.scanner == nil {
+			continue
+		}
+		if ns.scanner.Horizon != nil {
 			ups = append(ups, upstream{
+				Network:  network,
 				Name:     "horizon",
 				Kind:     kindHorizon,
-				ProbeURL: s.Scanner.Horizon.BaseURL,
+				ProbeURL: ns.scanner.Horizon.BaseURL,
 			})
 		}
-		if s.Scanner.Expert != nil {
+		if ns.scanner.Expert != nil {
 			ups = append(ups, upstream{
+				Network:  network,
 				Name:     "stellar.expert/directory",
 				Kind:     kindConsumed,
-				ProbeURL: s.Scanner.Expert.BaseURL,
+				ProbeURL: ns.scanner.Expert.BaseURL,
 			})
 		}
 	}
@@ -204,6 +215,11 @@ type Readiness struct {
 	// Upstreams reports one entry per checkable source, in the fixed order
 	// the prober was built with, so a diff between two answers is stable.
 	Upstreams []UpstreamStatus `json:"upstreams"`
+	// Networks reports readiness per configured network, computed from that
+	// network's upstreams alone. Status above combines them (see
+	// overallReadiness): one network down while another serves is degraded,
+	// and an operator reads Networks to see which one.
+	Networks []NetworkReadiness `json:"networks"`
 	// RegistryStaleness is informational. A stale or unavailable registry
 	// read never changes the readiness status.
 	RegistryStaleness RegistryStaleness `json:"registry_staleness"`
@@ -358,7 +374,9 @@ func (p *RegistryStalenessProber) Check(ctx context.Context, now time.Time) Regi
 // reports ProbeError, and nothing here is derived from a scan or from a prior
 // round's success.
 type UpstreamStatus struct {
-	Name string `json:"name"`
+	// Network is the network this upstream serves ("pubnet" or "testnet").
+	Network string `json:"network"`
+	Name    string `json:"name"`
 	// Kind is "horizon" or "consumed", the distinction the readiness status
 	// is computed from: horizon down is unavailable; a consumed source down
 	// is degraded with scans still serving.
@@ -517,6 +535,89 @@ func (p *HealthProber) probeAll(ctx context.Context, now time.Time) Readiness {
 	}
 	wg.Wait()
 
+	ans := Readiness{
+		CheckedAt:         now,
+		Upstreams:         results,
+		Networks:          []NetworkReadiness{},
+		RegistryStaleness: registryStatus,
+		Scheduler:         p.Scheduler.SnapshotAt(now),
+	}
+
+	// Each network's status is computed from its own upstreams, in the order
+	// the upstreams were built (the server's network order).
+	var order []string
+	byNetwork := map[string][]UpstreamStatus{}
+	for _, r := range results {
+		if _, seen := byNetwork[r.Network]; !seen {
+			order = append(order, r.Network)
+		}
+		byNetwork[r.Network] = append(byNetwork[r.Network], r)
+	}
+	for _, n := range order {
+		status, reason := readinessOf(byNetwork[n])
+		ans.Networks = append(ans.Networks, NetworkReadiness{Network: n, Status: status, Reason: reason})
+	}
+
+	ans.Status, ans.Reason = overallReadiness(ans.Networks)
+	return ans
+}
+
+// NetworkReadiness is one configured network's readiness, computed from that
+// network's upstreams alone.
+type NetworkReadiness struct {
+	// Network is the short network name ("pubnet" or "testnet").
+	Network string `json:"network"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// overallReadiness combines per-network readiness into the server's status.
+//
+// With one network it is that network's answer, exactly as before #632. With
+// several, the server is unavailable only when no network can classify
+// assets; when one network's Horizon is down and another still serves, the
+// server is degraded — it is serving, but not everything it claims to serve —
+// which is the existing meaning of degraded. A testnet outage must not take a
+// server that still answers pubnet out of a load balancer, and it must not
+// read as ready either.
+func overallReadiness(networks []NetworkReadiness) (status, reason string) {
+	if len(networks) == 0 {
+		return readyStateReady, ""
+	}
+	if len(networks) == 1 {
+		return networks[0].Status, networks[0].Reason
+	}
+	unavailable, degraded := 0, 0
+	var first NetworkReadiness
+	for _, nr := range networks {
+		switch nr.Status {
+		case readyStateUnavailable:
+			if unavailable == 0 {
+				first = nr
+			}
+			unavailable++
+		case readyStateDegraded:
+			if unavailable == 0 && degraded == 0 {
+				first = nr
+			}
+			degraded++
+		}
+	}
+	switch {
+	case unavailable == len(networks):
+		return readyStateUnavailable, "horizon is unreachable on every configured network: scans cannot classify assets, so the server is not ready"
+	case unavailable > 0:
+		return readyStateDegraded, first.Network + " is unavailable (" + first.Reason + "); other networks are still served"
+	case degraded > 0:
+		return readyStateDegraded, first.Network + ": " + first.Reason
+	default:
+		return readyStateReady, ""
+	}
+}
+
+// readinessOf derives a status from a set of upstream results: Horizon down
+// is unavailable, a consumed source down is degraded, otherwise ready.
+func readinessOf(results []UpstreamStatus) (status, reason string) {
 	horizonDown := false
 	consumedDown := false
 	for _, r := range results {
@@ -530,30 +631,21 @@ func (p *HealthProber) probeAll(ctx context.Context, now time.Time) Readiness {
 			consumedDown = true
 		}
 	}
-
-	ans := Readiness{
-		CheckedAt:         now,
-		Upstreams:         results,
-		RegistryStaleness: registryStatus,
-		Scheduler:         p.Scheduler.SnapshotAt(now),
-	}
 	switch {
 	case horizonDown:
-		ans.Status = readyStateUnavailable
-		ans.Reason = "horizon is unreachable: scans cannot classify assets, so the server is not ready"
+		return readyStateUnavailable, "horizon is unreachable: scans cannot classify assets, so the server is not ready"
 	case consumedDown:
-		ans.Status = readyStateDegraded
-		ans.Reason = "a consumed upstream is unreachable: scans are still served, but reputation evidence may be undetermined"
+		return readyStateDegraded, "a consumed upstream is unreachable: scans are still served, but reputation evidence may be undetermined"
 	default:
-		ans.Status = readyStateReady
+		return readyStateReady, ""
 	}
-	return ans
 }
 
 // probeOne probes a single upstream with its own timeout so a hanging source
 // costs the round its budget, not more.
 func (p *HealthProber) probeOne(ctx context.Context, client *http.Client, u upstream) UpstreamStatus {
 	st := UpstreamStatus{
+		Network:  u.Network,
 		Name:     u.Name,
 		Kind:     u.Kind,
 		ProbeURL: u.ProbeURL,
@@ -601,6 +693,7 @@ func unknownReadiness(now time.Time) Readiness {
 		Status:            readyStateUnknown,
 		Reason:            "the readiness round could not be observed; reported as unknown rather than as healthy",
 		CheckedAt:         now,
+		Networks:          []NetworkReadiness{},
 		RegistryStaleness: RegistryStaleness{Status: "unknown", Reason: "readiness round could not be observed", CheckedAt: now},
 	}
 }

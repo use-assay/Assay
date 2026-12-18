@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -22,8 +23,9 @@ var serveTestAsset = mechanics.Asset{
 
 func retentionObs(day int) temporal.Observation {
 	return temporal.Observation{
-		Asset: serveTestAsset,
-		At:    time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC),
+		Asset:   serveTestAsset,
+		Network: horizon.PublicNet,
+		At:      time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -62,7 +64,7 @@ func TestHistoryRetentionBoundsInMemory(t *testing.T) {
 			t.Fatalf("Append: %v", err)
 		}
 	}
-	if got := store.Len(serveTestAsset); got != 3 {
+	if got := store.Len(horizon.PublicNet, serveTestAsset); got != 3 {
 		t.Fatalf("Len = %d, want the bound of 3", got)
 	}
 }
@@ -97,7 +99,7 @@ func TestHistoryRetentionBoundsFileBacked(t *testing.T) {
 	if got := reopened.RetentionLimit(); got != 2 {
 		t.Fatalf("RetentionLimit after reopen = %d, want 2", got)
 	}
-	kept := reopened.List(serveTestAsset)
+	kept := reopened.List(horizon.PublicNet, serveTestAsset)
 	if len(kept) != 2 {
 		t.Fatalf("retained observations = %d, want 2", len(kept))
 	}

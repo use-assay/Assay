@@ -25,6 +25,7 @@ package bundle
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -40,7 +41,7 @@ import (
 
 	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/mechanics"
-	"github.com/use-assay/assay/internal/replay"
+	recordindex "github.com/use-assay/assay/internal/replay/recording"
 )
 
 // FormatVersion is the bundle layout version. A reader that does not recognize
@@ -174,20 +175,20 @@ func collectResponses(dir string, files map[string][]byte, entries []Response) (
 	if dir == "" {
 		return entries, files, nil
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, replay.ManifestName))
+	raw, err := os.ReadFile(filepath.Join(dir, recordindex.ManifestName))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return entries, files, nil
 		}
 		return nil, nil, fmt.Errorf("bundle: read recording manifest: %w", err)
 	}
-	var rec replay.Manifest
+	var rec recordindex.Manifest
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return nil, nil, fmt.Errorf("bundle: decode recording manifest: %w", err)
 	}
-	if rec.Version != replay.ManifestVersion {
+	if rec.Version != recordindex.ManifestVersion {
 		return nil, nil, fmt.Errorf("bundle: recording version %d, this build reads %d",
-			rec.Version, replay.ManifestVersion)
+			rec.Version, recordindex.ManifestVersion)
 	}
 
 	index := make(map[string]int, len(entries))
@@ -303,9 +304,26 @@ func Open(path string) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parse(files, path)
+}
+
+// OpenBytes reads a bundle held in memory, with exactly the rules Open applies
+// to a file. It is how a verifier with no filesystem (the WebAssembly build in
+// cmd/assay-wasm, handed the bytes a browser read from a file input) opens one.
+func OpenBytes(archive []byte) (*Bundle, error) {
+	files, err := readArchiveFrom(bytes.NewReader(archive), "bundle")
+	if err != nil {
+		return nil, err
+	}
+	return parse(files, "bundle")
+}
+
+// parse decodes the manifest, preimage and report of an archive read into
+// memory; name is how errors refer to the archive.
+func parse(files map[string][]byte, name string) (*Bundle, error) {
 	rawMan, ok := files[ManifestName]
 	if !ok {
-		return nil, fmt.Errorf("bundle: %s is missing %s", path, ManifestName)
+		return nil, fmt.Errorf("bundle: %s is missing %s", name, ManifestName)
 	}
 	var man Manifest
 	if err := json.Unmarshal(rawMan, &man); err != nil {
@@ -342,10 +360,15 @@ func readArchive(path string) (map[string][]byte, error) {
 		return nil, fmt.Errorf("bundle: open %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
+	return readArchiveFrom(f, path)
+}
 
-	gz, err := gzip.NewReader(f)
+// readArchiveFrom is readArchive over any reader; name is how errors refer to
+// the archive.
+func readArchiveFrom(r io.Reader, name string) (map[string][]byte, error) {
+	gz, err := gzip.NewReader(r)
 	if err != nil {
-		return nil, fmt.Errorf("bundle: %s is not a gzip archive: %w", path, err)
+		return nil, fmt.Errorf("bundle: %s is not a gzip archive: %w", name, err)
 	}
 	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
