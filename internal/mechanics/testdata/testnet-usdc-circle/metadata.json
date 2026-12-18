@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "subject": "testnet-usdc-circle",
+  "network": "testnet",
+  "why": "Testnet subject (#751): a testnet issuer whose fixtures were captured from horizon-testnet on 2026-12-18, so the testnet code paths (network selection, testnet evidence URLs) have corpus coverage.",
+  "files": [
+    {
+      "file": "account.json",
+      "url": "https://horizon-testnet.stellar.org/accounts/GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "captured": "2026-12-18"
+    },
+    {
+      "file": "asset.json",
+      "url": "https://horizon-testnet.stellar.org/assets?asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "captured": "2026-12-18"
+    },
+    {
+      "file": "stellar.toml",
+      "url": "https://centre.io/.well-known/stellar.toml",
+      "captured": "2026-12-18"
+    }
+  ],
+  "expected": {
+    "state": "valid",
+    "base": "medium",
+    "severity": "medium",
+    "escalated": false,
+    "undetermined": false,
+    "accountability": "unverified",
+    "checks": {
+      "capability": {
+        "severity": "medium",
+        "mechanics": [
+          "auth_revocable"
+        ]
+      },
+      "mutability": {
+        "severity": "clear"
+      },
+      "sep1-domain": {
+        "severity": "clear",
+        "mechanics": [
+          "domain_unverified"
+        ]
+      },
+      "reputation": {
+        "severity": "clear",
+        "escalation": true
+      }
+    }
+  }
+}

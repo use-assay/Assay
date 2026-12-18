@@ -146,13 +146,29 @@ func runWatch(ctx context.Context, cfg *attester.Config, statePath string, d dep
 	}
 	log.Info("watching attested issuers", "horizon", baseURL, "interval", cfg.Interval().String(), "assets", len(cfg.Assets), "state", statePath)
 
-	err := w.Run(ctx, cfg.Interval(),
+	err := w.RunEvents(ctx, cfg.Interval(),
 		func(t attester.FlagTransition) {
 			log.Warn("capability transition",
 				"issuer", t.Issuer, "assets", t.Assets,
 				"added", t.Added, "removed", t.Removed,
 				"from", t.From, "to", t.To,
 				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
+		},
+		func(t attester.HomeDomainTransition) {
+			log.Warn("home domain transition",
+				"issuer", t.Issuer, "assets", t.Assets,
+				"from", t.From, "to", t.To,
+				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
+		},
+		// Reported only: a power being used changes no flag and no severity
+		// (docs/attester.md, "Powers exercised").
+		func(e attester.PowerExercised) {
+			log.Warn("power exercised",
+				"issuer", e.Issuer, "assets", e.Assets,
+				"power", e.Power, "operation", e.Operation,
+				"asset", e.Asset, "account", e.Account, "balance_id", e.BalanceID,
+				"amount", e.Amount, "authorization", e.Authorization,
+				"operation_id", e.OperationID, "transaction_hash", e.TxHash, "at", e.At)
 		},
 		func(err error) { log.Error("poll failed", "error", err.Error()) },
 	)

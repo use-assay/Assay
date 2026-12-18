@@ -73,6 +73,17 @@
   .sev-unevaluated { color: var(--muted); }
   .note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
   .card.stale { border-style: dashed; border-color: var(--medium); }
+  /* Why the verdict is undetermined, and who is accountable (#769). Long
+     issuer-controlled strings wrap instead of pushing the layout. */
+  .why-line { margin: .4rem 0 0; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+  .degraded .why-source { margin: .5rem 0 0; overflow-wrap: anywhere; }
+  .details-panel { border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem;
+                   margin: 1rem 0 1.5rem; background: var(--panel); overflow-wrap: anywhere; }
+  .details-panel h2 { margin: 0 0 .4rem; }
+  .details-panel dl { display: grid; grid-template-columns: minmax(9rem, auto) 1fr;
+                      gap: .25rem .8rem; margin: 0; font-size: .88rem; }
+  .details-panel dt { color: var(--muted); font-weight: 600; }
+  .details-panel dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 
   .finding { border: 1px solid var(--line); border-left: 3px solid var(--line);
              border-radius: 6px; padding: .8rem 1rem; margin-bottom: .7rem; }
@@ -487,6 +498,8 @@ async function render(rep, undeterminedHeader, asset, holder, token) {
   }
 
   frag.append(axes(rep, degraded));
+  const details = detailsPanel(rep);
+  if (details) frag.append(details);
   frag.append(el('h2', null, 'Per-mechanic reasoning'));
   frag.append(findings(rep));
 
@@ -564,11 +577,61 @@ function degradedPanel(rep) {
     panel.append(note('an unnamed check — this report did not name the check that failed.'));
   }
 
+  const bySource = rep && rep.undetermined_by_source;
+  if (bySource && typeof bySource === 'object' && Object.keys(bySource).length) {
+    const parts = Object.keys(bySource).sort().map(function (src) {
+      const n = Number(bySource[src]) || 0;
+      return src + ' (' + n + (n === 1 ? ' check' : ' checks') + ')';
+    });
+    panel.append(el('p', 'why-source', 'Source that caused it: ' + parts.join(', ')));
+  } else if (rep && rep.undetermined_rate) {
+    panel.append(el('p', 'why-source', 'Undetermined rate: ' + String(rep.undetermined_rate)));
+  }
+
   panel.append(el('p', 'floor-line',
     'The severity shown is a floor, not an answer: it is the least the checks ' +
     'that did run establish, and a check that could not complete could only ' +
     'add to it. Do not read this level as a complete verdict.'));
 
+  return panel;
+}
+
+// reasonText renders accountability_reason, which may arrive as a string or a
+// structured value. Plain text only: the strings are data, never markup.
+function reasonText(reason) {
+  if (typeof reason === 'string') return reason;
+  try { return JSON.stringify(reason); } catch (e) { return String(reason); }
+}
+
+// detailsPanel shows the report metadata the badge alone does not: why the
+// result is undetermined (and which source caused it), the accountability
+// reason, the observation window, scanner binding and the scanner version
+// (#769). Returns null when the report carries none of them.
+function detailsPanel(rep) {
+  if (!rep) return null;
+  const rows = [];
+  if (rep.accountability_reason) rows.push(['Accountability reason', reasonText(rep.accountability_reason)]);
+  if (rep.undetermined_by_source && Object.keys(rep.undetermined_by_source).length) {
+    rows.push(['Undetermined by source', Object.keys(rep.undetermined_by_source).sort()
+      .map(function (src) { return src + ': ' + String(rep.undetermined_by_source[src]); }).join(' · ')]);
+  }
+  if (rep.undetermined_rate) rows.push(['Undetermined rate', String(rep.undetermined_rate)]);
+  if (typeof rep.scanner_bound === 'boolean') rows.push(['Scanner bound', rep.scanner_bound ? 'yes' : 'no']);
+  if (rep.scanner_version) rows.push(['Scanner version', String(rep.scanner_version)]);
+  if (rep.observation_window_start || rep.observation_window_end) {
+    rows.push(['Observation window',
+      (rep.observation_window_start ? fmtTime(rep.observation_window_start) : '?') + ' → ' +
+      (rep.observation_window_end ? fmtTime(rep.observation_window_end) : '?')]);
+  }
+  if (!rows.length) return null;
+  const panel = el('section', 'details-panel');
+  panel.append(el('h2', null, 'Report details'));
+  const dl = el('dl');
+  for (const row of rows) {
+    dl.append(el('dt', null, row[0]));
+    dl.append(el('dd', null, row[1]));
+  }
+  panel.append(dl);
   return panel;
 }
 
@@ -615,6 +678,9 @@ function axes(rep, degraded) {
   const accCard = el('div', 'card');
   accCard.append(el('h2', null, 'Accountability — who stands behind it'));
   accCard.append(el('div', 'level', rep.accountability));
+  if (rep.accountability_reason) {
+    accCard.append(el('p', 'why-line', 'Why: ' + reasonText(rep.accountability_reason)));
+  }
   accCard.append(note(ACC_NOTE[rep.accountability] || ''));
   accCard.append(note('Reported separately. It never changes the severity.'));
   wrap.append(accCard);

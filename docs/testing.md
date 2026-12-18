@@ -1,8 +1,9 @@
 # Package-level testing guide
 
-Go tests require Go 1.26.10 or later. The `go` directive in `go.mod` is
-the source of truth for the minimum version. CI also runs the attestation
-golden-file tests on Go 1.26.x and 1.27.x.
+Go tests require the Go version named in `go.mod` or later. The `go` directive
+in `go.mod` is the source of truth for the minimum version. CI also runs the
+attestation golden-file tests on the derived `major.minor.x` line and the
+next minor release.
 
 Assay's tests come in three styles. They are not interchangeable: each is the
 cheapest way to prove one kind of property, and reaching for the wrong one
@@ -192,13 +193,15 @@ make lint    # golangci-lint
 make fmt     # gofmt -w .
 ```
 
-Use the Go version named in `go.mod` (**1.26.10**): every CI job pins to it via
+Use the Go version named in `go.mod`: every CI job pins to it via
 `go-version-file`, and the floor was raised there to clear the reachable
 `net/http` and `crypto/x509` advisories that fail `govulncheck` on older
 standard libraries. A
 toolchain above the floor is fine — `attest-reproducibility` runs the golden
-preimage tests on `1.26.x` and `1.27.x` — but a toolchain below it cannot build
-the module. See [CONTRIBUTING.md](../CONTRIBUTING.md#go-toolchain).
+preimage tests on the derived pin and next minor release — but a toolchain
+below it cannot build the module. Run `make doctor` to see the version expected
+and whether the installed Go satisfies it. See
+[CONTRIBUTING.md](../CONTRIBUTING.md#go-toolchain).
 
 ## End-to-end tests on a local network
 

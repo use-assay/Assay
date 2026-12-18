@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/version"
 )
@@ -107,6 +108,9 @@ func BuildConfusionMatrix(engine *mechanics.Engine, fixturesDir string) (*Confus
 		s, err := LoadSubject(fixturesDir, label.Dir)
 		if err != nil {
 			return nil, fmt.Errorf("load %s: %w", label.Dir, err)
+		}
+		if label.Network == "testnet" {
+			s.Network = horizon.TestNet
 		}
 		rep, err := engine.Run(context.Background(), s)
 		if err != nil {

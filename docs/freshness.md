@@ -274,6 +274,33 @@ Off-chain, `internal/mechanics.Report` represents freshness directly via its `st
 
 The freshness evaluator (`internal/mechanics.FreshnessEvaluator`) checks a report against a policy window (defaulting to 24 hours). If stale, `attest.FromReport` refuses attestation (`ErrStale`), ensuring an expired verdict is never attested as fresh on-chain.
 
+### A verdict is as old as its oldest input
+
+The evaluator does not measure age from `scanned_at`. It measures it from the
+report's **oldest input**: the earliest of `scanned_at` and every
+`evidence[].retrieved_at` (report-level and per-finding). A scan that served a
+23-hour-old cached directory answer an hour ago is 24 hours old under this rule,
+not one hour, because the reputation claim inside it is. Measuring from
+`scanned_at` alone would let a report stay "fresh" for a full window after its
+oldest claim had already passed it.
+
+- **One rule for every axis.** Capability, reputation and domain evidence are
+  all measured the same way. A per-axis age would let a report be "fresh" on one
+  axis and stale on another, and a single `state` cannot express that; the
+  oldest input is the honest summary of the whole verdict.
+- **Failed fetches do not count.** Evidence with `attempted: true` records
+  when a fetch was tried, not the age of any fact, so it never sets the age. A
+  failed source already makes the report undetermined, which is never stale.
+- **`stale_reason` names the input.** For example
+  `verdict age 24h1m0s exceeds policy window 24h0m0s (oldest input:
+  stellar.expert/directory at 2026-09-24T10:59:00Z)`. When nothing is older
+  than the scan itself the input is `scanned_at`.
+  `mechanics.OldestInput` returns the same anchor to callers that need it.
+- **Attestation uses the same rule.** `attest.FromReport` refuses any report
+  the evaluator marked stale, so a report carrying a too-old cached claim cannot
+  be attested, and the `ErrStale` message carries the named input. On-chain
+  age is unchanged: the registry still stores only `attested_at`.
+
 ## Re-deriving these numbers
 
 Everything measured here is reproducible without trust in this document:

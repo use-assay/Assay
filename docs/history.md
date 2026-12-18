@@ -273,6 +273,38 @@ evicting an old observation can make an old transition unavailable. That is the
 honest consequence of a bounded history, and it is why the pair is returned
 alongside each difference.
 
+## Storage cost and ceiling
+
+`Append` rewrites the whole log on every file-backed append, so its cost grows
+linearly with the retained record count. The benchmarks in
+[`internal/history/bench_test.go`](../internal/history/bench_test.go) measure one
+append at 1k, 10k and 100k records:
+
+```sh
+go test -bench . ./internal/history/
+```
+
+Measured on 2026-12-18 (linux/amd64, Intel Xeon Platinum 8370C, Go 1.26):
+
+| Retained records | Time per append | Allocated per append |
+| --- | --- | --- |
+| 1,000 | 1.7 ms | 534 KB, 3,023 allocs |
+| 10,000 | 16.7 ms | 5.3 MB, 30,033 allocs |
+| 100,000 | 158 ms | 55 MB, 300,035 allocs |
+
+The measured cost is about 1.5 µs per retained record. The default bounds cap
+the log at `512 × 256 = 131,072` records, so the worst-case append is on the
+order of 200 ms. That is acceptable for human-rate scans and the default
+scheduled interval, and it is why the default bounds are the documented
+ceiling: a deployment that keeps the defaults stays within this cost.
+
+**Recommendation:** keep the default bounds and the whole-file rewrite for now.
+If a deployment needs a larger retained set or a much higher append rate, the
+next step is an append-only log with periodic compaction, which makes the common
+append O(1) while keeping the same bounded retained set. That format change is
+not part of this work; the measured ceiling above is the supported size until
+it is.
+
 ## What this does not do
 
 - **No backfill.** There is no history for scans that happened before the store
@@ -291,8 +323,14 @@ observations to history automatically:
 assay serve -observe /path/to/assets.txt -observe-interval 6h
 ```
 
-- `-observe FILE` — path to a text file with one `CODE-ISSUER` asset per line.
-  Empty lines and lines starting with `#` are ignored.
+- `-observe FILE` — path to an asset list file in either format:
+  - plain text: one `CODE-ISSUER` asset per line; empty lines and lines
+    starting with `#` are ignored;
+  - [`attested.json`](../attested.json) format: a JSON object with an `assets`
+    array of objects carrying an `asset` string.
+
+  The format is detected by content. A malformed file reports the line number
+  for text, or the key or index for JSON.
 - `-observe-interval DURATION` — interval between scans (default `6h`).
 
 Each scheduled scan uses the same scan path as `/api/v1/scan`, records an

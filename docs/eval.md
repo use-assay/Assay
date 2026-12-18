@@ -56,6 +56,7 @@ because an expectation that cannot be stated must not be guessed.
 | `schema_version` | `1`. Any other value is refused, so a future layout change fails loudly instead of misparsing the fields it kept. |
 | `subject` | Must equal the directory name, so a copied file cannot label the wrong subject. |
 | `why` | What the subject proves. Printed on failure, so a maintainer learns what they broke rather than only seeing a number move. |
+| `network` | Optional, default `pubnet`. `testnet` marks a subject whose fixtures were captured from testnet; any other value is rejected. The runner picks the matching scanner (`Scanners.Pubnet` / `Scanners.Testnet` in `internal/eval`) and sets the testnet passphrase on the Subject so checks and evidence URLs follow that chain (#751). Three testnet subjects — `testnet-usdc-circle`, `testnet-komunitin-auth-required`, `testnet-no-home-domain` — run offline from recordings captured on 2026-12-18. |
 | `files[]` | One entry per fixture file: `file`, the `url` it was captured from, and the `captured` date (UTC, `YYYY-MM-DD`). `note` carries qualifiers — an abridged payload, a constructed error marker, a derived synthetic file. The list must match the directory exactly: a listed file that does not exist, or a fixture file that is not listed, fails the load, so a re-capture cannot leave stale provenance behind. |
 | `expected.state` | `valid` — the verdict below is stated and enforced. `unknown` — the verdict is genuinely uncertain, so no verdict fields may accompany the state; the subject stays in the corpus marked unknown, and verdict comparisons skip it rather than guessing. |
 | `expected.base`, `expected.severity` | `clear`, `low`, `medium`, `high` or `critical`, parsed by the same strict parser reports use. |
@@ -89,6 +90,26 @@ Two other machine-readable records sit beside these files and are unchanged:
 subject), and [`PROVENANCE.md`](../internal/mechanics/testdata/PROVENANCE.md)
 is the human index of where each capture came from. `metadata.json` is the
 eval's contract: per-file provenance plus the verdict the eval enforces.
+
+## Turning a `-record` capture into a subject
+
+`assay scan -record DIR ASSET` saves the exact upstream responses a live scan
+used. To promote that capture into a corpus subject:
+
+```sh
+./assay scan -record /tmp/rec USDZ-GAKT…6XPR >/dev/null
+go run ./cmd/refreshfixture -from-recording /tmp/rec -subject usdz-new -root /tmp/corpus
+```
+
+The converter maps recorded Horizon, SEP-1 and StellarExpert responses to
+`asset.json` / `account.json` / `stellar.toml` (or `.status`/`.err` markers),
+`directory.json` and `blocked.json`, normalises JSON, and writes a
+`metadata.json` whose `expected` block is derived from the reconstructed
+subject and marked `"review": "required"`. It refuses to overwrite an existing
+subject and appends generated rows to `PROVENANCE.md` and `manifest.json` when
+those files exist. Unreviewed subjects are excluded from `eval.Corpus` with a
+clear `eval: skipping subject ...` message until a human reviews the fixtures
+and labels.
 
 ## Results
 

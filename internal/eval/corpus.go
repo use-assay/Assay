@@ -62,6 +62,13 @@ type Label struct {
 	Undetermined   bool
 	Accountability mechanics.Accountability
 
+	// Network names the Stellar network the subject's fixtures were captured
+	// from (#751): "pubnet" (the default when metadata states none) or
+	// "testnet". It selects the scanner the runner uses for this subject, so
+	// testnet code paths are covered by the corpus instead of every subject
+	// implicitly being pubnet.
+	Network string
+
 	// Checks carries per-check expectations keyed by check ID. A subject with
 	// an empty map is reported as partially evaluated rather than silently
 	// passing.
@@ -89,6 +96,9 @@ var subjectDirs = []string{
 	"synthetic-merged-issuer",
 	"zzz-signer-locked",
 	"usdc-signers-hold-power",
+	"testnet-usdc-circle",
+	"testnet-komunitin-auth-required",
+	"testnet-no-home-domain",
 }
 
 // metadataSchemaVersion is the schema_version Corpus accepts. It is pinned
@@ -110,11 +120,15 @@ var nonFixtureFiles = map[string]bool{
 // <fixturesDir>/<dir>/metadata.json. Field names and the valid/unknown states
 // are documented in docs/eval.md.
 type metadata struct {
-	SchemaVersion int         `json:"schema_version"`
-	Subject       string      `json:"subject"`
-	Why           string      `json:"why"`
-	Files         []fileEntry `json:"files"`
-	Expected      expected    `json:"expected"`
+	SchemaVersion int    `json:"schema_version"`
+	Subject       string `json:"subject"`
+	Why           string `json:"why"`
+	Review        string `json:"review,omitempty"`
+	// Network is optional and defaults to "pubnet" (#751). Any other value
+	// than "pubnet" or "testnet" is rejected rather than treated as pubnet.
+	Network  string      `json:"network,omitempty"`
+	Files    []fileEntry `json:"files"`
+	Expected expected    `json:"expected"`
 }
 
 // fileEntry is one fixture file, the URL it was captured from, and the UTC
@@ -169,6 +183,10 @@ type expectedCheck struct {
 func Corpus(fixturesDir string) ([]Label, error) {
 	labels := make([]Label, 0, len(subjectDirs))
 	for _, dir := range subjectDirs {
+		if reviewRequired(fixturesDir, dir) {
+			fmt.Fprintf(os.Stderr, "eval: skipping subject %s: metadata review is required before it enters the corpus\n", dir)
+			continue
+		}
 		l, err := loadLabel(fixturesDir, dir)
 		if err != nil {
 			return nil, err
@@ -209,7 +227,15 @@ func loadLabel(fixturesDir, dir string) (Label, error) {
 		return Label{}, fmt.Errorf("corpus subject %s: %w", dir, err)
 	}
 
-	label := Label{Dir: dir, Why: m.Why}
+	network := m.Network
+	if network == "" {
+		network = "pubnet"
+	}
+	if network != "pubnet" && network != "testnet" {
+		return Label{}, fmt.Errorf("corpus subject %s: network = %q, want \"pubnet\" or \"testnet\"", dir, m.Network)
+	}
+
+	label := Label{Dir: dir, Why: m.Why, Network: network}
 	switch m.Expected.State {
 	case "valid":
 		v := m.Expected
@@ -332,4 +358,19 @@ func checkFiles(base string, files []fileEntry) error {
 		}
 	}
 	return nil
+}
+
+// reviewRequired reports whether a subject's metadata is a conversion
+// skeleton marked review: "required". Such a subject is excluded from the
+// corpus until a human labels it, with a clear message on stderr.
+func reviewRequired(fixturesDir, dir string) bool {
+	b, err := os.ReadFile(filepath.Join(fixturesDir, dir, "metadata.json"))
+	if err != nil {
+		return false
+	}
+	var m metadata
+	if json.Unmarshal(b, &m) != nil {
+		return false
+	}
+	return m.Review == "required"
 }

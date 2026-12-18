@@ -331,3 +331,32 @@ func TestUISchemaMismatchServed(t *testing.T) {
 		})
 	}
 }
+
+// TestUIIndexShowsWhyAndDetails pins #769: the UI must render the report
+// fields that explain an undetermined result and who is accountable —
+// accountability_reason, undetermined_by_source, undetermined_rate,
+// scanner_bound and the observation window — and wrap long strings.
+func TestUIIndexShowsWhyAndDetails(t *testing.T) {
+	src, err := os.ReadFile("ui/index.html")
+	if err != nil {
+		t.Fatalf("read ui/index.html: %v", err)
+	}
+	html := string(src)
+	for _, needle := range []string{
+		"accountability_reason",
+		"undetermined_by_source",
+		"undetermined_rate",
+		"scanner_bound",
+		"observation_window_start",
+		"Source that caused it",
+		"Report details",
+		"Why: ",
+	} {
+		if !strings.Contains(html, needle) {
+			t.Errorf("ui/index.html does not render %q", needle)
+		}
+	}
+	if !strings.Contains(html, "overflow-wrap: anywhere") {
+		t.Error("ui/index.html does not wrap long strings in the new detail panels")
+	}
+}

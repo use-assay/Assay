@@ -365,3 +365,28 @@ func TestSingleFlightFromCacheReporting(t *testing.T) {
 		t.Fatalf("fetch ran %d times, want 1", fetchCount)
 	}
 }
+
+// A size bound evicts the oldest fetched entry first, deterministically.
+func TestMaxEntriesEvictsOldestFetch(t *testing.T) {
+	clk := newClock(t0)
+	c := cache.New[string](time.Hour, cache.WithClock(clk.Now), cache.WithMaxEntries(2))
+	c.Put("a", cache.Entry[string]{Value: "a", FetchedAt: t0})
+	c.Put("b", cache.Entry[string]{Value: "b", FetchedAt: t0.Add(time.Second)})
+	c.Put("c", cache.Entry[string]{Value: "c", FetchedAt: t0.Add(2 * time.Second)})
+
+	if c.Len() != 2 {
+		t.Fatalf("Len = %d, want the bound of 2", c.Len())
+	}
+	if _, ok := c.Get("a"); ok {
+		t.Error("the oldest entry was not evicted")
+	}
+	if _, ok := c.Get("b"); !ok {
+		t.Error("a live entry was evicted")
+	}
+	if _, ok := c.Get("c"); !ok {
+		t.Error("the newest entry was evicted")
+	}
+	if c.MaxEntries() != 2 {
+		t.Fatalf("MaxEntries = %d, want 2", c.MaxEntries())
+	}
+}

@@ -19,9 +19,11 @@ SOURCE ?= assay-attester
 CONTRACT_ID ?= CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73
 STELLAR_CLI_VERSION := 27.1.0
 
-.PHONY: help doctor all build build-release test test-notify test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
+.PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
 	offline-test e2e-standalone \
-	contract-test contract-lint contract-build wasm-size \n	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm \n	eval-record eval-compare
+	contract-test contract-lint contract-build wasm-size \
+	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate \
+	test-attest-run fuzz check-stellar refresh-fixture eval eval-record eval-compare types
 
 help: ## List every target with a one-line description
 	@awk 'BEGIN {FS = ":.*## "; print "Usage: make <target>\n\nTargets:"} /^[a-zA-Z0-9_.-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -63,6 +65,13 @@ test: ## Run the Go tests with -race and -shuffle=on
 # runs it alongside the merge-gate tests.
 test-notify: ## Test the scheduled-failure notifier against a stubbed gh
 	bash ./scripts/test-notify-scheduled-failure.sh
+	bash ./scripts/test-notify-startup-failure.sh
+
+# test-changelog exercises scripts/check-changelog.sh against a temporary
+# repository, covering public surface changes with and without a CHANGELOG.md
+# entry and the documented opt-out label.
+test-changelog: ## Test the changelog gate against a temporary repository
+	bash ./scripts/test-check-changelog.sh
 
 # test-reproducibility exercises scripts/reproducibility.sh against a stubbed
 # assay binary and fixture tables, covering the PASS/MISMATCH/ENCODING/
@@ -257,6 +266,12 @@ eval-record: ## Record the labelled corpus's classification as the eval baseline
 refresh-fixture: ## Re-capture one corpus fixture and print its diff
 	@test -n "$(SUBJECT)" || { echo 'usage: make refresh-fixture SUBJECT=<fixture-dir>'; exit 2; }
 	go run ./cmd/refreshfixture -subject "$(SUBJECT)" $(if $(DRY_RUN),-dry-run,)
+
+# Regenerates the TypeScript client types from openapi.yaml. The generator
+# version is pinned in scripts/gen-types.sh; CI runs this target and fails when
+# clients/ts/assay.d.ts differs from the committed file.
+types: ## Regenerate the TypeScript client types from openapi.yaml
+	./scripts/gen-types.sh
 
 # Compares the current classifier against the recorded baseline and reports
 # what moved: severity, mechanics and evidence separately, with undetermined

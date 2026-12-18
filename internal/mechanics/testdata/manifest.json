@@ -28,13 +28,34 @@
     }
   ],
   "regression_fixtures": [
-    {"fixture": "doge-disagreeing-sources", "purpose": "Exercise disagreement between reputation source records."},
-    {"fixture": "synthetic-flag-disagreement", "purpose": "Exercise disagreement between Horizon asset and account issuer flags."},
-    {"fixture": "synthetic-reputation-outage", "purpose": "Exercise a constructed StellarExpert reputation outage."},
-    {"fixture": "synthetic-impossible-asset-record", "purpose": "Exercise CAP-0035 clawback without revocable on the asset copy."},
-    {"fixture": "synthetic-impossible-account-record", "purpose": "Exercise CAP-0035 clawback without revocable on the account copy."},
-    {"fixture": "synthetic-sac-admin-moved", "purpose": "Exercise a SAC admin that has moved off the issuer (#356): the capability finding must state it as evidence without changing severity."},
-    {"fixture": "synthetic-sac-admin-issuer", "purpose": "The counterpart where the SAC admin is still the issuer (#356): the capability finding must add no claim and no evidence."}
+    {
+      "fixture": "doge-disagreeing-sources",
+      "purpose": "Exercise disagreement between reputation source records."
+    },
+    {
+      "fixture": "synthetic-flag-disagreement",
+      "purpose": "Exercise disagreement between Horizon asset and account issuer flags."
+    },
+    {
+      "fixture": "synthetic-reputation-outage",
+      "purpose": "Exercise a constructed StellarExpert reputation outage."
+    },
+    {
+      "fixture": "synthetic-impossible-asset-record",
+      "purpose": "Exercise CAP-0035 clawback without revocable on the asset copy."
+    },
+    {
+      "fixture": "synthetic-impossible-account-record",
+      "purpose": "Exercise CAP-0035 clawback without revocable on the account copy."
+    },
+    {
+      "fixture": "synthetic-sac-admin-moved",
+      "purpose": "Exercise a SAC admin that has moved off the issuer (#356): the capability finding must state it as evidence without changing severity."
+    },
+    {
+      "fixture": "synthetic-sac-admin-issuer",
+      "purpose": "The counterpart where the SAC admin is still the issuer (#356): the capability finding must add no claim and no evidence."
+    }
   ],
   "subjects": [
     {
@@ -327,7 +348,10 @@
       "severity": "medium",
       "escalated": false,
       "accountability": "unverified",
-      "mechanics": ["auth_revocable", "domain_unverified"],
+      "mechanics": [
+        "auth_revocable",
+        "domain_unverified"
+      ],
       "capture_date": "2026-11-23",
       "notes": "Counterpart to zzz-signer-locked (#359): master key weight 0 but four weight-1 signers and a medium threshold of 2, so the account can still authorize operations and is not locked by signers.",
       "source_urls": [
@@ -338,6 +362,65 @@
         "https://api.stellar.expert/explorer/directory/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
       ]
+    },
+    {
+      "fixture": "testnet-usdc-circle",
+      "asset": "USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "label": "trap",
+      "base_severity": "medium",
+      "severity": "medium",
+      "escalated": false,
+      "accountability": "unverified",
+      "mechanics": [
+        "auth_revocable",
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "https://horizon-testnet.stellar.org/assets?asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "https://centre.io/.well-known/stellar.toml"
+      ],
+      "network": "testnet"
+    },
+    {
+      "fixture": "testnet-komunitin-auth-required",
+      "asset": "ZZZ1-GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+      "label": "trap",
+      "base_severity": "high",
+      "severity": "high",
+      "escalated": false,
+      "accountability": "unverified",
+      "mechanics": [
+        "auth_required",
+        "auth_revocable",
+        "auth_clawback_enabled",
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+        "https://horizon-testnet.stellar.org/assets?asset_code=ZZZ1&asset_issuer=GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG"
+      ],
+      "network": "testnet"
+    },
+    {
+      "fixture": "testnet-no-home-domain",
+      "asset": "ZZZ-GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+      "label": "degraded",
+      "base_severity": "clear",
+      "severity": "clear",
+      "escalated": false,
+      "accountability": "unknown",
+      "mechanics": [
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+        "https://horizon-testnet.stellar.org/assets?asset_code=ZZZ&asset_issuer=GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF"
+      ],
+      "network": "testnet"
     }
   ]
 }

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/use-assay/assay/internal/clockskew"
@@ -377,7 +378,9 @@ type Client struct {
 	BaseURLs []string
 	// LastURL is the last URL that successfully answered a request, for
 	// evidence attribution. It is updated after each successful fetch.
+	// Concurrent scans share a Client, so writes are guarded by lastURLMu.
 	LastURL   string
+	lastURLMu sync.Mutex
 	HTTP      *http.Client
 	UserAgent string
 }
@@ -657,7 +660,9 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 			return 0, fmt.Errorf("horizon: decode %s on %s: trailing data: %w", path, url, err)
 		}
 		// Record the URL that answered for evidence attribution.
+		c.lastURLMu.Lock()
 		c.LastURL = url
+		c.lastURLMu.Unlock()
 		return ledgerSeq, nil
 	}
 

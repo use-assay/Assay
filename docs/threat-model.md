@@ -23,6 +23,17 @@ refused — is the only failure that puts funds at risk. A claim that is **too
 severe** refuses a good asset: bad, but it fails closed, and the holder keeps
 their money.
 
+The fail-closed decision predicates are also proved with Kani under
+`assay-contracts/verification/kani.rs` (run by `.github/workflows/kani.yml`).
+The harnesses include the same pure decision modules the contract and
+`assay_gate::check_policy` call (`contracts/safety-registry/src/decision.rs`
+and `crates/assay-gate/src/decision.rs`) and quantify over all `u32` and `u64`
+inputs within the function bounds: absence, staleness (when `max_age_secs > 0`),
+forbidden bits, severity ceilings, clawback below high, quorum thresholds and
+freshness all refuse admission, and saturating age arithmetic cannot wrap into
+admission. `max_age_secs == 0` disables freshness in the registry, matching
+its deployed interface; `check_policy` treats zero as a zero-second window.
+
 Almost every verdict below follows from that asymmetry. Denial of service is
 accepted throughout, as long as it is visible. The two things this document
 will not accept are an admission and a silent wrong-in-the-dangerous-direction.
@@ -350,6 +361,23 @@ recovery procedure is identical to key loss: deploy a clean registry, initialize
 to a fresh key, re-attest legitimate assets, redeploy the gate, and mark the
 compromised contract superseded in [deployment.md](deployment.md). A planned
 handshake rotation is for healthy keys, not for active compromise.
+
+### Accountability classes
+
+#### 15. Lapsed issuer `home_domain` re-registered and claims the asset
+
+**Verdict: accepted risk, partly detectable.** Accountability `verified` reads
+the `stellar.toml` served at the issuer's advertised `home_domain`. If that
+domain lapses, a new registrant can serve a toml that claims the same asset
+account, and a later scan would attribute the document to the wrong party.
+The account flags still come from Horizon and cannot be forged, but the
+`sep1-domain` and accountability evidence would describe the new holder. The
+measurement in [issuer-domain-lapse.md](issuer-domain-lapse.md) found 4 of 10
+sampled domains without a live toml (2 of 8 excluding synthetic fixtures), and
+0 in RDAP pending-delete/hold status on 2026-12-17. Proposed mitigation:
+surface RDAP domain age/status as non-verdict evidence and keep prior failures
+in history; consumers that need stronger assurance should not treat
+`verified` as proof of domain ownership.
 
 ### Out of scope
 
