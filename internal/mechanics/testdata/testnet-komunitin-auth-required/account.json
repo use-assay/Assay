@@ -1,0 +1,23 @@
+{
+  "account_id": "GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+  "home_domain": "komunitin.org",
+  "flags": {
+    "auth_required": true,
+    "auth_revocable": true,
+    "auth_immutable": false,
+    "auth_clawback_enabled": true
+  },
+  "thresholds": {
+    "low_threshold": 0,
+    "med_threshold": 0,
+    "high_threshold": 0
+  },
+  "signers": [
+    {
+      "weight": 1,
+      "key": "GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+      "type": "ed25519_public_key"
+    }
+  ],
+  "data": {}
+}

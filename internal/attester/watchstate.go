@@ -10,21 +10,30 @@ import (
 	"github.com/use-assay/assay/internal/horizon"
 )
 
-// watchStateVersion is the state file's format version. A file with any other
-// version is refused rather than guessed at.
-const watchStateVersion = 1
+// watchStateVersion is the state file's format version. Version 2 added each
+// issuer's home_domain. A version 1 file is still read (its checkpoints have
+// no home_domain, see Watcher.Init); any other version is refused rather than
+// guessed at.
+const (
+	watchStateVersion       = 2
+	watchStateVersionLegacy = 1
+)
 
 // watchState is the watcher's persisted position: per issuer, the cursor of
-// the last operation applied and the flags that operation left. It is what a
+// the last operation applied and the flags and home_domain that operation
+// left. It is what a
 // restart resumes from, so downtime is not a blind spot.
 type watchState struct {
 	Version int                         `json:"version"`
 	Issuers map[string]issuerCheckpoint `json:"issuers"`
 }
 
+// HomeDomain is nil only in a checkpoint read from a version 1 file; a
+// version 2 file always carries it, empty when the issuer has no domain.
 type issuerCheckpoint struct {
-	Cursor string        `json:"cursor"`
-	Flags  horizon.Flags `json:"flags"`
+	Cursor     string        `json:"cursor"`
+	Flags      horizon.Flags `json:"flags"`
+	HomeDomain *string       `json:"home_domain"`
 }
 
 // loadWatchState reads the state file at path. A missing file is not an
@@ -42,6 +51,13 @@ func loadWatchState(path string) (*watchState, error) {
 	var s watchState
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, fmt.Errorf("watch state %s: %w", path, err)
+	}
+	if s.Version == watchStateVersionLegacy {
+		for id, cp := range s.Issuers {
+			cp.HomeDomain = nil
+			s.Issuers[id] = cp
+		}
+		return &s, nil
 	}
 	if s.Version != watchStateVersion {
 		return nil, fmt.Errorf("watch state %s: version %d, want %d", path, s.Version, watchStateVersion)

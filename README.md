@@ -74,11 +74,13 @@ Call `get_safety`, run the binary, consume the API.
 | [docs/integrating.md](docs/integrating.md) | How your contract calls `get_safety` and gates on both severity and the bitset |
 | [docs/contract-interface.md](docs/contract-interface.md) | `get_safety(asset)` design and the `evidence_hash` encoding |
 | [docs/checks.md](docs/checks.md) | Each mechanic Assay checks, and what it can and cannot conclude |
+| [docs/networks.md](docs/networks.md) | How each check behaves on testnet: choosing the network, undetermined rules, the evidence binding and the `ASSAY_NETWORK` caveat |
 | [docs/cli.md](docs/cli.md) | The `assay` binary: scan, attestation, verify, diff, history, serve |
 | [docs/api.md](docs/api.md) | Every HTTP endpoint, and the JSON each one returns |
 | [docs/serving.md](docs/serving.md) | Operating `assay serve`: flags, history state and backups, probes, metrics, rate limits, reverse proxy, hardened systemd unit |
 | [docs/api-versioning.md](docs/api-versioning.md) | What `/api/v1` guarantees: additive vs breaking changes and the deprecation process |
 | [docs/caching.md](docs/caching.md) | How the scanner caches the signals it consumes (StellarExpert directory and blocklist), and for how long |
+| [docs/directory-churn.md](docs/directory-churn.md) | Measuring how often StellarExpert directory tags change for listed issuers (collection in progress), and the directory TTL it will inform |
 | [docs/asset-lists.md](docs/asset-lists.md) | Consuming SEP-0042 Stellar Asset Lists as a second curation source, and why listing is never a safety signal |
 | [docs/timestamps.md](docs/timestamps.md) | Observation timestamp semantics: which clock each stored time comes from, and what each one means |
 | [docs/freshness.md](docs/freshness.md) | How old an attestation may be: measured flag-change rates and window guidance per use class |

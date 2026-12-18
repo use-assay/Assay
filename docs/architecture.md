@@ -45,6 +45,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `cmd/attestfixture` | Derives `attest()` arguments from one labelled fixture for the local-network end-to-end test. | Offline test helper; reads fixtures through `internal/eval` and never fetches a source. |
 | `cmd/eval` | Records and diffs the labelled eval baseline. | Offline; reads fixtures through `internal/eval`. |
 | `cmd/refreshfixture` | Re-captures corpus fixtures from recorded live source URLs to detect upstream drift. | Offline maintenance only; never run in CI or live scan. |
+| `scripts/directorychurn` | Research tool for #605: daily snapshots of StellarExpert directory entries for a fixed address set, and a churn report over them ([directory-churn.md](directory-churn.md)). | Not imported by any package and not part of a scan; reads the directory through `internal/stellarexpert` with caching off and writes only its own snapshot files. |
 | `scripts/secretscan` | Scans diffs for Stellar secret seeds and validates the strkey checksum. | CI helper only; reads text and performs no I/O beyond stdin or named files. |
 | `internal/api` | HTTP API (`/api/v1/meta`, `/api/v1/scan`, `/api/v1/history`, `/healthz`) and the embedded single-file UI. | Inbound HTTP only. Does not fetch sources; it calls the scanner. Its one `horizon` import is the `ErrNotFound` sentinel, not a fetch. |
 | `internal/attester` | Attested-set config, the dry-run pass and its exit codes, the dry-run diff, and the issuer watcher. | Calls the scanner (or replays fixtures through `internal/eval`) and reads Horizon operations through `internal/horizon`. No key material and no transaction submission. |
@@ -52,7 +53,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `internal/cache` | Thread-safe in-memory TTL cache for HTTP responses and reputation queries. | No I/O. In-memory storage only; leaf package used by `internal/stellarexpert`. |
 | `internal/clockskew` | Detects and records upstream clock skew from response `Date` headers. | No I/O; a pure comparison of two timestamps, used by the fetchers. |
 | `internal/clockskew` | Records upstream `Date` headers that disagree with the scanner host's clock as scan-scoped diagnostics. | No I/O. Observations travel on `context.Context`; they never alter source timestamps. |
-| `internal/differential` | Compares Assay scanner reports against stellar-core XDR ledger state. | Test and verification utility; reads XDR and ledger state, no production dependencies. |
+| `internal/differential` | Compares Assay scanner reports against stellar-core XDR ledger state, and reads a contract holder's SAC balance entry for `internal/scan` (#619). | Reads XDR and ledger state over Soroban RPC; no production dependencies of its own. |
 | `internal/docindex` | Test-only check that the README docs tables stay in sync with `docs/`: every document is linked from the README, and every README link into `docs/` resolves. | Test-only; no production code, no I/O beyond reading the repository's own markdown. |
 | `internal/fixtures` | Utilities to read, diff, refresh, and validate test fixture manifests and provenance. | Filesystem I/O for fixtures; outbound HTTP when re-capturing. Offline and test only. |
 | `internal/sac` | Derives a classic asset's Stellar Asset Contract address for a network, exactly as `stellar contract id asset` does. | **No I/O.** A pure function of asset and network passphrase. |
@@ -162,6 +163,7 @@ flowchart TD
     MECH --> EXP
 
     SCAN --> ASSETLIST
+    SCAN --> DIFF
     SCAN --> HZ
     SCAN --> MECH
     SCAN --> SEP1

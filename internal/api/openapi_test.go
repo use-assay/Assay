@@ -95,3 +95,30 @@ func parseOpenAPIPaths(t *testing.T, doc string) map[string]struct{} {
 	}
 	return paths
 }
+
+// TestTypeScriptTypesCoverOpenAPIPaths fails when a documented path is missing
+// from the committed TypeScript types, or when the generated file is absent.
+// It does not run the generator, so it works offline; CI's types job checks
+// that the file matches the spec byte for byte.
+func TestTypeScriptTypesCoverOpenAPIPaths(t *testing.T) {
+	documented := parseOpenAPIPaths(t, readOpenAPI(t))
+
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	typesPath := filepath.Join(filepath.Dir(thisFile), "..", "..", "clients", "ts", "assay.d.ts")
+	b, err := os.ReadFile(typesPath)
+	if err != nil {
+		t.Fatalf("read %s: %v (run make types)", typesPath, err)
+	}
+	types := string(b)
+	for path := range documented {
+		if !strings.Contains(types, `"`+path+`"`) {
+			t.Errorf("openapi.yaml documents %s, but clients/ts/assay.d.ts does not; run make types", path)
+		}
+	}
+	if !strings.Contains(types, "export interface components") {
+		t.Error("clients/ts/assay.d.ts has no components interface; run make types")
+	}
+}

@@ -145,6 +145,7 @@
   "observation_window_start": "2026-08-10T00:00:00Z",
   "scanned_at": "2026-08-10T00:00:00Z",
   "scanner_bound": true,
+  "scanner_version": "dev",
   "schema_version": 1,
   "severity": "medium",
   "sources": [

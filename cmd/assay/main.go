@@ -125,6 +125,7 @@ func usage(w io.Writer) {
 Commands that scan also accept:
   -cache-directory-ttl D   reuse a curated directory answer for D (0 disables)
   -cache-blocklist-ttl D   reuse a blocklist answer for D (0 disables)
+  -cache-asset-ttl D       reuse an asset metadata answer for D (0 disables)
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
@@ -167,7 +168,7 @@ The verify command additionally accepts:
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
-  -observe FILE           path to asset list file for scheduled observation
+  -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
   -trusted-proxies CIDR[,CIDR...]
@@ -398,11 +399,14 @@ func cacheFlags(fs *flag.FlagSet) func() scan.Options {
 		"reuse a curated directory answer for this long (0 disables)")
 	blocklistTTL := fs.Duration("cache-blocklist-ttl", defaults.ReputationBlocklistTTL,
 		"reuse a blocklist answer for this long (0 disables)")
+	assetTTL := fs.Duration("cache-asset-ttl", defaults.ReputationAssetTTL,
+		"reuse an asset metadata answer for this long (0 disables)")
 	noCache := fs.Bool("no-cache", false, "re-fetch curated sources and asset lists on every scan")
 	return func() scan.Options {
 		opts := scan.Options{
 			ReputationDirectoryTTL: *directoryTTL,
 			ReputationBlocklistTTL: *blocklistTTL,
+			ReputationAssetTTL:     *assetTTL,
 			NoReputationCache:      *noCache,
 			AssetListTTL:           defaults.AssetListTTL,
 		}
@@ -840,7 +844,7 @@ func runServe(args []string, log *slog.Logger) error {
 	historyRetention := fs.Int("history-retention", historystore.DefaultRetention,
 		"observations retained per asset (minimum 1)")
 	observeFile := fs.String("observe", "",
-		"path to asset list file (one CODE-ISSUER per line) for scheduled observation")
+		"path to asset list file (one CODE-ISSUER per line, or attested.json format) for scheduled observation")
 	observeInterval := fs.Duration("observe-interval", 6*time.Hour,
 		"interval between scheduled scans of the asset list")
 	trustedProxies := fs.String("trusted-proxies", "",
@@ -898,22 +902,36 @@ func runServe(args []string, log *slog.Logger) error {
 	srv.History = historyStore
 	defer func() { _ = historyStore.Close() }()
 
+	// Parse the observation list before Handler builds the readiness prober,
+	// so the prober captures the scheduler state it reports on.
+	var observeAssets []mechanics.Asset
+	if *observeFile != "" {
+		assets, err := parseAssetListFile(*observeFile)
+		if err != nil {
+			return fmt.Errorf("serve: observe: %w", err)
+		}
+		observeAssets = assets
+		if len(assets) > 0 {
+			srv.Scheduler = api.NewSchedulerState(*observeInterval)
+		}
+	}
+
 	httpSrv := newHTTPServer(*addr, srv.Handler())
+	// Open SSE streams only watch the request context, which Shutdown does not
+	// cancel. Registering the server's shutdown hook ends those streams so
+	// Shutdown returns promptly instead of hitting its ten-second deadline.
+	httpSrv.RegisterOnShutdown(srv.Shutdown)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	// Start scheduled observation if configured.
 	if *observeFile != "" {
-		assets, err := parseAssetListFile(*observeFile)
-		if err != nil {
-			return fmt.Errorf("serve: observe: %w", err)
-		}
-		if len(assets) == 0 {
+		if len(observeAssets) == 0 {
 			log.Info("serve: observe: asset list is empty, no scheduled scans")
 		} else {
-			log.Info("serve: observe: scheduled scans enabled", "assets", len(assets), "interval", *observeInterval)
-			go runScheduledObservation(ctx, log, srv.Scanner, srv.History, assets, *observeInterval)
+			log.Info("serve: observe: scheduled scans enabled", "assets", len(observeAssets), "interval", *observeInterval)
+			go runScheduledObservation(ctx, log, srv.Scanner, srv, observeAssets, *observeInterval)
 		}
 	}
 
@@ -955,33 +973,124 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-// parseAssetListFile reads a file with one CODE-ISSUER per line and returns
-// the parsed assets. Empty lines and lines starting with # are ignored.
+// parseAssetListFile reads an observation asset list and returns the parsed
+// assets. Two formats are accepted:
+//
+//   - plain text: one CODE-ISSUER per line; empty lines and lines starting with
+//     # are ignored.
+//   - attested.json: a JSON object with an "assets" array of objects carrying
+//     an "asset" string.
+//
+// The format is detected by content: a file whose first non-space character is
+// { or [ is parsed as JSON. Errors name the line for text and the key or index
+// for JSON.
 func parseAssetListFile(path string) ([]mechanics.Asset, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read asset list: %w", err)
 	}
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return parseAttestedAssetList([]byte(trimmed))
+	}
+	return parseTextAssetList(text)
+}
+
+// parseTextAssetList parses the one-asset-per-line format.
+func parseTextAssetList(text string) ([]mechanics.Asset, error) {
 	var assets []mechanics.Asset
-	for _, line := range strings.Split(string(data), "\n") {
+	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		asset, err := scan.ParseAsset(line)
 		if err != nil {
-			return nil, fmt.Errorf("parse asset %q: %w", line, err)
+			return nil, fmt.Errorf("line %d: parse asset %q: %w", i+1, line, err)
 		}
 		assets = append(assets, asset)
 	}
 	return assets, nil
 }
 
-// runScheduledObservation runs periodic scans of the given assets and appends
-// observations to the history store. It runs until the context is cancelled.
-func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, history *historystore.Store, assets []mechanics.Asset, interval time.Duration) {
+// parseAttestedAssetList parses the attested.json format: an object with an
+// "assets" array whose entries carry an "asset" string.
+func parseAttestedAssetList(data []byte) ([]mechanics.Asset, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("parse attested JSON: expected an object with an \"assets\" array: %w", err)
+	}
+	rawAssets, ok := top["assets"]
+	if !ok {
+		return nil, fmt.Errorf("parse attested JSON: missing \"assets\" key")
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(rawAssets, &entries); err != nil {
+		return nil, fmt.Errorf("parse attested JSON: \"assets\" must be an array: %w", err)
+	}
+	assets := make([]mechanics.Asset, 0, len(entries))
+	for i, raw := range entries {
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			return nil, fmt.Errorf("parse attested JSON: assets[%d]: expected an object: %w", i, err)
+		}
+		rawAsset, ok := entry["asset"]
+		if !ok {
+			return nil, fmt.Errorf("parse attested JSON: assets[%d]: missing \"asset\" key", i)
+		}
+		var name string
+		if err := json.Unmarshal(rawAsset, &name); err != nil {
+			return nil, fmt.Errorf("parse attested JSON: assets[%d].asset: expected a string: %w", i, err)
+		}
+		asset, err := scan.ParseAsset(name)
+		if err != nil {
+			return nil, fmt.Errorf("parse attested JSON: assets[%d].asset %q: %w", i, name, err)
+		}
+		assets = append(assets, asset)
+	}
+	return assets, nil
+}
+
+// scheduledScanner is the part of *scan.Scanner the scheduler needs. It is an
+// interface so a test can drive the scheduler without network access.
+type scheduledScanner interface {
+	Scan(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error)
+}
+
+// runScheduledObservation runs periodic scans of the given assets, records
+// observations through the server, and updates the server's scheduler state.
+// It runs until the context is cancelled.
+func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner scheduledScanner, srv *api.Server, assets []mechanics.Asset, interval time.Duration) {
+	var state *api.SchedulerState
+	if srv != nil {
+		state = srv.Scheduler
+	}
+	runRound := func() {
+		if state != nil {
+			state.RecordStart()
+		}
+		failures := scanAll(ctx, log, scanner, srv, assets)
+		if state == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			// The round was cancelled mid-flight; do not record it as a
+			// success or a failure.
+			return
+		}
+		if failures > 0 {
+			state.RecordFailure(fmt.Errorf("%d of %d scheduled scans failed", failures, len(assets)))
+			return
+		}
+		state.RecordSuccess()
+	}
+
 	// Run an initial scan immediately.
-	scanAll(ctx, log, scanner, history, assets)
+	runRound()
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -991,17 +1100,21 @@ func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner *sca
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			scanAll(ctx, log, scanner, history, assets)
+			runRound()
 		}
 	}
 }
 
-// scanAll scans all assets sequentially and appends observations to history.
-func scanAll(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, history *historystore.Store, assets []mechanics.Asset) {
+// scanAll scans all assets sequentially and records observations through the
+// server, so a transition found by a scheduled scan reaches SSE clients the
+// same way a manual scan does. It returns the number of asset scans that
+// failed.
+func scanAll(ctx context.Context, log *slog.Logger, scanner scheduledScanner, srv *api.Server, assets []mechanics.Asset) int {
+	failures := 0
 	for _, asset := range assets {
 		select {
 		case <-ctx.Done():
-			return
+			return failures
 		default:
 		}
 
@@ -1011,17 +1124,22 @@ func scanAll(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, histo
 
 		if err != nil {
 			log.Error("scheduled scan failed", "asset", asset.String(), "err", err)
+			failures++
 			continue
 		}
 
-		// Record observation in history store.
-		if history != nil {
+		// Record observation through the server so any transition is
+		// published to SSE clients exactly once.
+		if srv != nil && srv.History != nil {
 			obs := temporal.ObservationFromReport(report)
-			if err := history.Append(obs); err != nil {
+			if err := srv.RecordObservation(asset.String(), obs); err != nil {
 				log.Error("scheduled scan: history append failed", "asset", asset.String(), "err", err)
+				failures++
+				continue
 			}
 		}
 
 		log.Info("scheduled scan completed", "asset", asset.String(), "severity", report.Severity.String())
 	}
+	return failures
 }

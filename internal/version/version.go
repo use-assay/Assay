@@ -78,3 +78,38 @@ func normalize(v string) string {
 	}
 	return v
 }
+
+// Commit returns the short VCS revision the binary was built from, read from
+// the toolchain's embedded build settings. It is empty when the build carries
+// no revision (a release built with -buildvcs=false, or a test binary).
+func Commit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" && s.Value != "" {
+			if len(s.Value) > 12 {
+				return s.Value[:12]
+			}
+			return s.Value
+		}
+	}
+	return ""
+}
+
+// Report names this build for the scan report and /api/v1/meta (#764). A
+// release answers its tag ("v1.2.3"); a development build answers "dev" plus
+// the commit it was built from when the toolchain recorded one
+// ("dev+38b5825719ba"). This is separate from Current, which the eval recorder
+// and attestation identity read and which must stay "devel" for unstamped
+// builds so two dev builds do not look like different scanners.
+func Report() string {
+	if v := Current(); v != "devel" {
+		return v
+	}
+	if c := Commit(); c != "" {
+		return "dev+" + c
+	}
+	return "dev"
+}

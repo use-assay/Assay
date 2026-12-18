@@ -93,11 +93,21 @@ func ParseHolder(id string) (base string, muxedID uint64, muxed bool, err error)
 	}
 }
 
-// ValidateHolder checks that id is a Stellar account ID suitable for use as a
-// holder identifier: a G… ed25519 account, or an M… muxed ed25519 account that
-// ParseHolder can resolve to one.
+// ValidateHolder checks that id is suitable for use as a holder identifier: a
+// G… ed25519 account, an M… muxed ed25519 account that ParseHolder can resolve
+// to one, or a C… contract whose balance is a SAC storage entry (issue #619).
+//
+// ParseHolder still refuses a C… address, because its callers read Horizon
+// trustlines, which a contract does not have; the exposure listing is one.
+// A contract holder is accepted only where the scan reads its SAC balance.
 func ValidateHolder(id string) error {
+	if IsContractHolder(id) {
+		return nil
+	}
 	_, _, _, err := ParseHolder(id)
+	if err != nil && len(id) == accountIDStrkeyLen && strings.HasPrefix(id, "C") {
+		return fmt.Errorf("%w: %q is not a valid contract (C…) address", ErrBadHolder, id)
+	}
 	return err
 }
 

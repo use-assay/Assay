@@ -1,0 +1,22 @@
+{
+  "account_id": "GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+  "flags": {
+    "auth_required": false,
+    "auth_revocable": false,
+    "auth_immutable": false,
+    "auth_clawback_enabled": false
+  },
+  "thresholds": {
+    "low_threshold": 0,
+    "med_threshold": 0,
+    "high_threshold": 0
+  },
+  "signers": [
+    {
+      "weight": 1,
+      "key": "GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+      "type": "ed25519_public_key"
+    }
+  ],
+  "data": {}
+}

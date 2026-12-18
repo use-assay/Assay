@@ -284,6 +284,24 @@ jobs:
           fi
           echo "::notice title=Reproducible build::Both builds of $(git rev-parse HEAD) hash identically."
 
+  # clients/ts/assay.d.ts is generated from openapi.yaml and committed so a
+  # TypeScript consumer can import it without running a generator. This job
+  # regenerates it with the pinned openapi-typescript version and fails when
+  # the committed file is stale, so a spec change cannot land without the
+  # matching types.
+  types:
+    name: TypeScript types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: regenerate and compare types
+        run: |
+          make types
+          if ! git diff --exit-code -- clients/ts/assay.d.ts; then
+            echo "::error title=TypeScript types::clients/ts/assay.d.ts is stale; run 'make types' and commit the result."
+            exit 1
+          fi
+
   lint:
     name: golangci-lint
     runs-on: ubuntu-latest

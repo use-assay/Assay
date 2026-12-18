@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/use-assay/assay/internal/horizon"
@@ -26,6 +28,13 @@ const (
 	// walk the rest without tripping the limit.
 	defaultExposureBurst = 5
 	defaultExposureRate  = 1 // token per second
+
+	// DefaultExposureConcurrency is how many of a page's assets are scanned at
+	// once when Server.ExposureConcurrency is unset. It is a per-request bound:
+	// the per-client rate limit still decides how many requests run, so the
+	// most one client can put on the upstreams at a time is this many scans
+	// per admitted request.
+	DefaultExposureConcurrency = 4
 )
 
 // exposureResponse is the body of GET /api/v1/exposure.
@@ -164,19 +173,11 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 		Assets:  []exposureAsset{},
 	}
 
-	for i := start; i < end; i++ {
-		if ctx.Err() != nil {
-			// The page deadline expired mid-page. The assets already
-			// scanned are returned; the rest are the next page, at the
-			// cursor where they would have been. Stopping here keeps every
-			// entry on the page computed rather than padding it with
-			// answers that were never made.
-			next := i
-			resp.NextCursor = &next
-			break
-		}
-		entry := s.exposureFor(ctx, account, trustlines[i])
-		resp.Assets = append(resp.Assets, entry)
+	entries, next := s.scanExposurePage(ctx, account, trustlines[start:end])
+	resp.Assets = append(resp.Assets, entries...)
+	if next < end-start {
+		resume := start + next
+		resp.NextCursor = &resume
 	}
 	resp.Count = len(resp.Assets)
 	if end < len(trustlines) && resp.NextCursor == nil {
@@ -185,6 +186,81 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// exposureResult is one slot of a page: the entry, whether its scan was
+// started at all, and whether it finished before the page deadline.
+type exposureResult struct {
+	entry    exposureAsset
+	started  bool
+	finished bool
+}
+
+// scanExposurePage scans a page of trustlines with bounded concurrency and
+// returns the entries to serve, in page order, and the page-relative index of
+// the first trustline not served (len(trustlines) when every one was).
+//
+// Workers take trustlines in ascending order and write each result into its
+// own index, so the page order is the trustline order whatever order the
+// scans finish in, and a failed scan only marks its own slot.
+//
+// On the page deadline the answer is the longest prefix of scans that
+// finished in time, and the returned index is the first that did not, so
+// next_cursor resumes exactly where the served answers stop. Scans that
+// finished after that point are discarded rather than served out of order;
+// their upstream answers are in the scanner's cache for the next page. The
+// one exception keeps pagination moving: if not even the first asset
+// finished, the scan cut short by the deadline is served marked as it came
+// back (undetermined, with its reason), and the cursor moves past it, so a
+// caller is never stuck re-requesting an asset that cannot be answered within
+// one page deadline. That is the behavior the sequential loop always had.
+func (s *Server) scanExposurePage(ctx context.Context, account string, trustlines []horizon.TrustlineBalance) ([]exposureAsset, int) {
+	n := len(trustlines)
+	results := make([]exposureResult, n)
+
+	workers := s.ExposureConcurrency
+	if workers <= 0 {
+		workers = DefaultExposureConcurrency
+	}
+	if workers > n {
+		workers = n
+	}
+
+	var nextIdx atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				// A worker stops taking work once the deadline has passed:
+				// nothing started now could finish in time.
+				if ctx.Err() != nil {
+					return
+				}
+				i := int(nextIdx.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				entry := s.exposureFor(ctx, account, trustlines[i])
+				results[i] = exposureResult{entry: entry, started: true, finished: ctx.Err() == nil}
+			}
+		}()
+	}
+	wg.Wait()
+
+	entries := make([]exposureAsset, 0, n)
+	for i, r := range results {
+		if r.finished {
+			entries = append(entries, r.entry)
+			continue
+		}
+		if i == 0 && r.started {
+			return append(entries, r.entry), 1
+		}
+		return entries, i
+	}
+	return entries, n
 }
 
 // exposureFor scans one held asset with the account as holder and shapes the

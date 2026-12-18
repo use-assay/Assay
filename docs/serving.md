@@ -59,6 +59,22 @@ be writable by `65532:65532`; without a mount, history is written inside the
 container and disappears with it. The retention and file format are documented
 in [history.md](history.md).
 
+### Compose example
+
+[deploy/docker-compose.yml](../deploy/docker-compose.yml) is a minimal Compose
+deployment: it builds the image from this checkout, sets `ASSAY_NETWORK`
+(`pubnet` by default), mounts the named `assay-history` volume at `/data`, and
+runs the image's `/healthz` healthcheck.
+
+```sh
+docker compose -f deploy/docker-compose.yml up --build
+curl http://127.0.0.1:8080/healthz   # ok
+```
+
+Set `ASSAY_NETWORK=testnet` for a testnet scanner, and use a separate history
+volume per network: the log does not record which network it came from. For a
+pinned deployment, replace the build block with a released image tag.
+
 ## Running from source
 
 ```sh
@@ -125,9 +141,11 @@ same set. [cli.md](cli.md) carries the usage text verbatim.
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `-addr` | `:8080` | Listen address. Bind `127.0.0.1:PORT` behind a reverse proxy so the server is not reachable around it. |
+| `-network NAME` | from `ASSAY_NETWORK`, else the Horizon URL (pubnet by default) | Network to scan: `pubnet` or `testnet`. See [Network and Horizon](#network-and-horizon). |
+| `-horizon URL` | `$ASSAY_HORIZON_URL`, else the SDF Horizon for the network | Horizon base URL to read. The flag overrides `ASSAY_HORIZON_URL`. |
 | `-history PATH` | empty | Observation history log (JSON Lines). Empty keeps history **in memory only**: it is lost on restart. See [State](#state-the-history-log). |
 | `-history-retention N` | `256` | Observations kept per asset (minimum 1). |
-| `-observe FILE` | empty | Asset list (one `CODE-ISSUER` per line, `#` comments) to scan on a schedule, recording each result in history. |
+| `-observe FILE` | empty | Asset list to scan on a schedule, recording each result in history. Accepts plain text (one `CODE-ISSUER` per line, `#` comments) or the [`attested.json`](../attested.json) format. |
 | `-observe-interval D` | `6h` | Interval between scheduled scans of `-observe`. The first round runs at startup. |
 | `-trusted-proxies CIDR[,CIDR...]` | empty | Peers whose `X-Forwarded-For` is trusted when keying rate limits. Required behind a proxy; see [Reverse proxy](#reverse-proxy). |
 | `-attested FILE` | empty | Attested-set file in the [`attested.json`](../attested.json) format. `/readyz` then reports the registry's freshness for that set. |
@@ -136,6 +154,7 @@ same set. [cli.md](cli.md) carries the usage text verbatim.
 | `-asset-lists URL[,URL...]` | none | SEP-0042 asset lists consumed as a curation source ([asset-lists.md](asset-lists.md)). |
 | `-cache-directory-ttl D` | `20s` | How long a StellarExpert directory answer is reused ([caching.md](caching.md)). |
 | `-cache-blocklist-ttl D` | `20s` | How long a StellarExpert blocklist answer is reused. |
+| `-cache-asset-ttl D` | `20s` | How long a StellarExpert asset metadata answer is reused. |
 | `-no-cache` | off | Re-fetch curated sources and asset lists on every scan. |
 
 Fixed behaviour, not configurable by flag:
@@ -152,6 +171,32 @@ Fixed behaviour, not configurable by flag:
   supervisor (journald, the container runtime) collect stderr.
 
 ### State: the history log
+
+### Network and Horizon
+
+`assay serve` scans one network. `-network` takes `pubnet` or `testnet`; when
+it is not given the network follows the Horizon URL (the SDF pubnet host is the
+default). `serve` also reads `ASSAY_NETWORK`; the flag wins.
+
+`-horizon URL` (or `ASSAY_HORIZON_URL`) points the server at another Horizon
+endpoint. The SDF hosts name their own network; any other host must be declared
+with `-network`. A `-network` that contradicts an SDF Horizon URL is refused at
+startup.
+
+Testnet:
+
+```sh
+ASSAY_NETWORK=testnet ./assay serve -addr 127.0.0.1:8080
+./assay serve -network testnet -horizon https://horizon-testnet.stellar.org
+./assay serve -network testnet -horizon https://horizon.example.org
+```
+
+The last line is a private testnet Horizon: a non-SDF host needs `-network`.
+One server scans one network, and the history log does not record which network
+it holds, so use a separate `-history` file (or `/data` volume) per network.
+[cli.md](cli.md) is the CLI reference. See [checks.md](checks.md) for what
+each check concludes.
+
 
 The only state the server writes is the observation history. Every successful
 `GET /api/v1/scan` and every scheduled `-observe` scan appends one observation.

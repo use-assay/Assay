@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "subject": "testnet-no-home-domain",
+  "network": "testnet",
+  "why": "Testnet subject (#751): a testnet issuer whose fixtures were captured from horizon-testnet on 2026-12-18, so the testnet code paths (network selection, testnet evidence URLs) have corpus coverage.",
+  "files": [
+    {
+      "file": "account.json",
+      "url": "https://horizon-testnet.stellar.org/accounts/GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+      "captured": "2026-12-18"
+    },
+    {
+      "file": "asset.json",
+      "url": "https://horizon-testnet.stellar.org/assets?asset_code=ZZZ&asset_issuer=GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+      "captured": "2026-12-18"
+    }
+  ],
+  "expected": {
+    "state": "valid",
+    "base": "clear",
+    "severity": "clear",
+    "escalated": false,
+    "undetermined": true,
+    "accountability": "unknown",
+    "checks": {
+      "capability": {
+        "severity": "clear"
+      },
+      "mutability": {
+        "severity": "clear"
+      },
+      "sep1-domain": {
+        "severity": "clear",
+        "mechanics": [
+          "domain_unverified"
+        ]
+      },
+      "reputation": {
+        "undetermined": true
+      }
+    }
+  }
+}

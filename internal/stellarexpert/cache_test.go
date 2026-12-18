@@ -73,6 +73,10 @@ func TestDefaultsMatchAdvertisedMaxAge(t *testing.T) {
 		t.Errorf("BlocklistTTL = %s, want the advertised max-age %s",
 			o.BlocklistTTL, stellarexpert.AdvertisedMaxAge)
 	}
+	if o.AssetTTL != stellarexpert.AdvertisedMaxAge {
+		t.Errorf("AssetTTL = %s, want the advertised max-age %s",
+			o.AssetTTL, stellarexpert.AdvertisedMaxAge)
+	}
 	if stellarexpert.AdvertisedMaxAge != 20*time.Second {
 		t.Errorf("AdvertisedMaxAge = %s; if StellarExpert changed its Cache-Control, "+
 			"update the header evidence in docs/caching.md too", stellarexpert.AdvertisedMaxAge)
@@ -398,4 +402,165 @@ func issuerFromPath(p string) string {
 		return p[len(prefix):]
 	}
 	return strconv.Itoa(len(p))
+}
+
+// A second scan within the asset TTL makes no StellarExpert request, and the
+// cached answer keeps the original fetch time.
+func TestAssetCacheHitAvoidsSecondRequest(t *testing.T) {
+	c, requests, clk := countingExpert(t, bodyAsset,
+		stellarexpert.Options{AssetTTL: 20 * time.Second})
+
+	first, err := c.AssetAnswer(context.Background(), "USDC", cacheAddress, "public")
+	if err != nil {
+		t.Fatalf("first AssetAnswer: %v", err)
+	}
+	if first.FromCache {
+		t.Error("the first asset lookup was reported as a cache hit")
+	}
+	if !first.FetchedAt.Equal(t0) {
+		t.Fatalf("first FetchedAt = %s, want %s", first.FetchedAt, t0)
+	}
+
+	clk.Advance(10 * time.Second)
+	second, err := c.AssetAnswer(context.Background(), "USDC", cacheAddress, "public")
+	if err != nil {
+		t.Fatalf("second AssetAnswer: %v", err)
+	}
+	if !second.FromCache {
+		t.Error("the second asset lookup did not use the cache")
+	}
+	if got := atomic.LoadInt64(requests); got != 1 {
+		t.Errorf("server saw %d requests, want 1: the asset cache did not prevent a re-fetch", got)
+	}
+	if !second.FetchedAt.Equal(t0) {
+		t.Errorf("cache hit FetchedAt = %s, want the original fetch time %s", second.FetchedAt, t0)
+	}
+	if second.Value == nil || second.Value.Code != "USDC" {
+		t.Errorf("cached asset value lost: %+v", second.Value)
+	}
+}
+
+// The asset cache key includes the network: the same code and issuer on pubnet
+// and testnet are two independent answers.
+func TestAssetCacheKeyedOnNetwork(t *testing.T) {
+	var mu sync.Mutex
+	seen := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path]++
+		mu.Unlock()
+		_, _ = w.Write([]byte(bodyAsset))
+	}))
+	t.Cleanup(srv.Close)
+
+	clk := &fakeClock{now: t0}
+	c := stellarexpert.NewWithOptions(srv.URL, stellarexpert.Options{
+		AssetTTL: time.Minute,
+		Now:      clk.Now,
+	})
+	const (
+		publicNet  = "Public Global Stellar Network ; September 2015"
+		testnetNet = "Test SDF Network ; September 2015"
+	)
+	for _, network := range []string{publicNet, testnetNet, publicNet, testnetNet} {
+		if _, err := c.Asset(context.Background(), "USDC", cacheAddress, network); err != nil {
+			t.Fatalf("Asset(%s): %v", network, err)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 {
+		t.Fatalf("expected two network-keyed cache entries, saw %v", seen)
+	}
+	for path, n := range seen {
+		if n != 1 {
+			t.Errorf("%s fetched %d times, want 1", path, n)
+		}
+	}
+}
+
+// A failed asset lookup is remembered for the short TTL so a failing endpoint
+// is not hammered on every scan, then retried after expiry.
+func TestAssetFailureIsCachedBriefly(t *testing.T) {
+	var requests int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt64(&requests, 1)
+		http.Error(w, "boom", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	clk := &fakeClock{now: t0}
+	c := stellarexpert.NewWithOptions(srv.URL, stellarexpert.Options{
+		AssetTTL: 20 * time.Second,
+		Now:      clk.Now,
+	})
+
+	if _, err := c.Asset(context.Background(), "USDC", cacheAddress, "public"); err == nil {
+		t.Fatal("a 503 was reported as an answer")
+	}
+	afterFirst := atomic.LoadInt64(&requests)
+	if afterFirst == 0 {
+		t.Fatal("the first lookup made no request")
+	}
+
+	// Inside the TTL the cached failure is returned without another request.
+	if _, err := c.Asset(context.Background(), "USDC", cacheAddress, "public"); err == nil {
+		t.Fatal("a cached failure was reported as success")
+	}
+	if got := atomic.LoadInt64(&requests); got != afterFirst {
+		t.Errorf("server saw %d requests, want %d: the failure was not cached", got, afterFirst)
+	}
+
+	// Past the TTL the source is asked again.
+	clk.Advance(21 * time.Second)
+	if _, err := c.Asset(context.Background(), "USDC", cacheAddress, "public"); err == nil {
+		t.Fatal("a retried failure was reported as success")
+	}
+	if got := atomic.LoadInt64(&requests); got <= afterFirst {
+		t.Errorf("server saw %d requests, want more than %d after expiry", got, afterFirst)
+	}
+}
+
+// The asset cache is bounded: inserting past the bound evicts the oldest
+// fetched entry, so a long-lived server cannot retain an unbounded map.
+func TestAssetCacheSizeBound(t *testing.T) {
+	var requests int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt64(&requests, 1)
+		_, _ = w.Write([]byte(bodyAsset))
+	}))
+	t.Cleanup(srv.Close)
+
+	clk := &fakeClock{now: t0}
+	c := stellarexpert.NewWithOptions(srv.URL, stellarexpert.Options{
+		AssetTTL:        time.Hour,
+		AssetMaxEntries: 2,
+		Now:             clk.Now,
+	})
+
+	for i, code := range []string{"ONE", "TWO", "THREE"} {
+		clk.Advance(time.Duration(i) * time.Second)
+		if _, err := c.Asset(context.Background(), code, cacheAddress, "public"); err != nil {
+			t.Fatalf("Asset(%s): %v", code, err)
+		}
+	}
+	if got := atomic.LoadInt64(&requests); got != 3 {
+		t.Fatalf("server saw %d requests, want 3", got)
+	}
+
+	// ONE was the oldest fetch and was evicted, so it is re-fetched.
+	if _, err := c.Asset(context.Background(), "ONE", cacheAddress, "public"); err != nil {
+		t.Fatalf("Asset(ONE): %v", err)
+	}
+	if got := atomic.LoadInt64(&requests); got != 4 {
+		t.Errorf("server saw %d requests, want 4: the oldest asset entry was not evicted", got)
+	}
+	// THREE is still cached.
+	if _, err := c.Asset(context.Background(), "THREE", cacheAddress, "public"); err != nil {
+		t.Fatalf("Asset(THREE): %v", err)
+	}
+	if got := atomic.LoadInt64(&requests); got != 4 {
+		t.Errorf("server saw %d requests, want 4: a live asset entry was evicted", got)
+	}
 }

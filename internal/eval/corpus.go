@@ -62,6 +62,13 @@ type Label struct {
 	Undetermined   bool
 	Accountability mechanics.Accountability
 
+	// Network names the Stellar network the subject's fixtures were captured
+	// from (#751): "pubnet" (the default when metadata states none) or
+	// "testnet". It selects the scanner the runner uses for this subject, so
+	// testnet code paths are covered by the corpus instead of every subject
+	// implicitly being pubnet.
+	Network string
+
 	// Checks carries per-check expectations keyed by check ID. A subject with
 	// an empty map is reported as partially evaluated rather than silently
 	// passing.
@@ -89,6 +96,9 @@ var subjectDirs = []string{
 	"synthetic-merged-issuer",
 	"zzz-signer-locked",
 	"usdc-signers-hold-power",
+	"testnet-usdc-circle",
+	"testnet-komunitin-auth-required",
+	"testnet-no-home-domain",
 }
 
 // metadataSchemaVersion is the schema_version Corpus accepts. It is pinned
@@ -110,11 +120,14 @@ var nonFixtureFiles = map[string]bool{
 // <fixturesDir>/<dir>/metadata.json. Field names and the valid/unknown states
 // are documented in docs/eval.md.
 type metadata struct {
-	SchemaVersion int         `json:"schema_version"`
-	Subject       string      `json:"subject"`
-	Why           string      `json:"why"`
-	Files         []fileEntry `json:"files"`
-	Expected      expected    `json:"expected"`
+	SchemaVersion int    `json:"schema_version"`
+	Subject       string `json:"subject"`
+	Why           string `json:"why"`
+	// Network is optional and defaults to "pubnet" (#751). Any other value
+	// than "pubnet" or "testnet" is rejected rather than treated as pubnet.
+	Network  string      `json:"network,omitempty"`
+	Files    []fileEntry `json:"files"`
+	Expected expected    `json:"expected"`
 }
 
 // fileEntry is one fixture file, the URL it was captured from, and the UTC
@@ -209,7 +222,15 @@ func loadLabel(fixturesDir, dir string) (Label, error) {
 		return Label{}, fmt.Errorf("corpus subject %s: %w", dir, err)
 	}
 
-	label := Label{Dir: dir, Why: m.Why}
+	network := m.Network
+	if network == "" {
+		network = "pubnet"
+	}
+	if network != "pubnet" && network != "testnet" {
+		return Label{}, fmt.Errorf("corpus subject %s: network = %q, want \"pubnet\" or \"testnet\"", dir, m.Network)
+	}
+
+	label := Label{Dir: dir, Why: m.Why, Network: network}
 	switch m.Expected.State {
 	case "valid":
 		v := m.Expected

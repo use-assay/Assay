@@ -131,7 +131,12 @@ func verifyAsset(ctx context.Context, asset mechanics.Asset, maxAge int64, now t
 	// mismatch does not prevent it from running and an independent failure does
 	// not become agreement. An empty URL means the caller did not opt in.
 	if differentialRPC != "" {
-		d := differentialResult(ctx, asset, subject, differentialRPC)
+		// autoRPC defers the URL choice until the scan's network is known, so
+		// the default RPC follows the scan network (#750).
+		if differentialRPC == autoRPC {
+			differentialRPC = differential.DefaultURLFor(report.Network)
+		}
+		d := differentialResult(ctx, asset, subject, differentialRPC, report.Network)
 		res.Differential = &d
 	}
 
@@ -279,7 +284,32 @@ func newRegistryReader(rpcURL, contract, network string) registryReader {
 // (SubjectProvider), so the comparison is against what the report believed,
 // not against one arbitrary copy. A Subject that never read flags yields an
 // inconclusive state, never zero flags.
-func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mechanics.Subject, rpcURL string) differential.Result {
+const autoRPC = "\x00auto"
+
+// differentialResult compares the scan's flag reading with a Soroban RPC
+// reading on the scan's declared network. Before any comparison it asks the
+// RPC which network it serves and refuses a mismatch, naming both networks
+// (#750); a network with no safe default endpoint asks the caller for an URL
+// rather than silently using testnet.
+func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mechanics.Subject, rpcURL string, network horizon.Network) differential.Result {
+	if rpcURL == "" {
+		return differential.Result{
+			Asset:  asset.Code,
+			Issuer: asset.Issuer,
+			State:  differential.StateInconclusiveBothSides,
+			Reason: fmt.Sprintf("no default Soroban RPC for network %q; pass -rpc URL", string(network)),
+		}
+	}
+	client := differential.New(rpcURL)
+	if err := client.VerifyNetwork(ctx, network); err != nil {
+		return differential.Result{
+			Asset:        asset.Code,
+			Issuer:       asset.Issuer,
+			State:        differential.StateInconclusiveBothSides,
+			SecondaryErr: err.Error(),
+			Reason:       err.Error(),
+		}
+	}
 	var statFlags, accountFlags *horizon.Flags
 	if subject != nil {
 		if subject.Stat != nil {
@@ -293,7 +323,7 @@ func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mec
 	}
 	return differential.Compare(ctx, asset.Code, asset.Issuer,
 		differential.NewSubjectProvider(statFlags, accountFlags),
-		differential.New(rpcURL))
+		client)
 }
 
 // writeFlags prints a flag reading in a stable order, so agreement and
@@ -429,8 +459,8 @@ func runVerify(args []string) error {
 		"verify an offline attestation bundle instead of a live scan (cannot be combined with -max-age)")
 	differentialEnabled := fs.Bool("differential", false,
 		"also re-read the issuer's flags through Soroban RPC; disagreement fails verification")
-	rpcURL := fs.String("rpc", differential.DefaultURL,
-		"Soroban RPC URL used by -differential (distinct from -registry-rpc)")
+	rpcURL := fs.String("rpc", "",
+		"Soroban RPC URL used by -differential (default: the scan network's public RPC; required for pubnet)")
 	registryRPC := fs.String("registry-rpc", envOr("ASSAY_RPC_URL", registry.DefaultRPCURL),
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
@@ -478,6 +508,9 @@ func runVerify(args []string) error {
 	differentialRPC := ""
 	if *differentialEnabled {
 		differentialRPC = *rpcURL
+		if differentialRPC == "" {
+			differentialRPC = autoRPC
+		}
 	}
 	scanner := scan.NewWithOptions(cache())
 	reader := newRegistryReader(*registryRPC, *contractID, *network)

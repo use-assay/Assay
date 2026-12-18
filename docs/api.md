@@ -175,12 +175,17 @@ Returns the two independent versions this server speaks:
 ```json
 {
   "schema_version": 1,
-  "route_version": "v1"
+  "route_version": "v1",
+  "scanner_version": "dev+38b5825719ba"
 }
 ```
 
 `schema_version` is the `Report` shape ([api-versioning.md](api-versioning.md));
-`route_version` is the `/api/vN` namespace. The embedded UI calls this before
+`route_version` is the `/api/vN` namespace. `scanner_version` names the Assay
+build serving the endpoint: the release tag, or `dev+<commit>` for a
+development build (#764). Every scan report carries the same `scanner_version`
+outside its evidence preimage, so hashes stay stable while two verdicts can
+still be told apart by the build that produced them. The embedded UI calls this before
 rendering and refuses to render a report whose `schema_version` it does not
 know, showing a reload prompt instead.
 
@@ -248,7 +253,7 @@ Status codes:
 
 #### Checking one holder's exposure: `holder=`
 
-`GET /api/v1/scan?asset=CODE-ISSUER&holder=G...`
+`GET /api/v1/scan?asset=CODE-ISSUER&holder=G...` (or `M...`, or `C...`)
 
 Without `holder`, a scan answers **"would I be exposed?"**: what the issuer can
 do to a new holder, from the issuer's current flags. With `holder`, it also
@@ -259,8 +264,9 @@ exposed to it, even if the issuer's flag is set now. Issuer flags cannot tell
 those two holders apart; the holder's own trustline can.
 
 **Validation.** `holder` must be a Stellar account ID: a `G…` ed25519 account
-(56 characters), or an `M…` muxed account (69 characters) that decodes to one.
-Anything else is refused with `400 Bad Request` before any fetch:
+(56 characters), an `M…` muxed account (69 characters) that decodes to one,
+or a `C…` contract address (56 characters). Anything else is refused with
+`400 Bad Request` before any fetch:
 
 ```json
 { "error": "scan: invalid holder account ID: \"not-an-account\"" }
@@ -275,8 +281,32 @@ address, performs the trustline lookup against the base account, and records in
 the trustline evidence that the resolution happened — naming the original `M…`
 address, its id, and the `G…` account that was read. The severity is unaffected,
 because it was never holder-specific. A malformed `M…` (bad checksum, wrong
-length, contract address) is refused rather than resolved onto whatever account
-its bytes happen to spell.
+length) is refused rather than resolved onto whatever account its bytes happen
+to spell.
+
+**Contract (`C…`) holders.** Gates, vaults and AMMs built on Soroban hold
+classic assets as contracts, and a contract cannot hold a trustline. Its
+balance is an entry in the asset's Stellar Asset Contract (SAC) storage,
+keyed `Balance(holder)`, with its own `authorized` and `clawback` fields. The
+SAC sets those from the issuer's flags when the balance is created, which is
+the CAP-0035 rule for trustlines, so the same reasoning applies through a
+different storage path. Assay reads the entry over Stellar RPC
+(`getLedgerEntries`) from the RPC endpoint used for `C…` asset inputs
+(`ASSAY_RPC_URL`, or the network's public default), after checking that the
+endpoint serves the scanned network. The finding is titled "Holder SAC balance
+flags", its evidence source is `soroban-rpc/sac-balance`, and its claim names
+the SAC address, the holder and both fields:
+
+| Holder's SAC balance entry | Finding |
+| --- | --- |
+| `clawback: true` | Mechanic `trustline_clawback_enabled` |
+| `authorized: false` | Mechanic `trustline_deauthorized` (a SAC balance has no maintain-liabilities state) |
+| `authorized: true`, `clawback: false` | No mechanic; the reasoning explains the grandfathering |
+| No entry for the holder | Determined finding: the contract does not hold the asset |
+| RPC unreachable, or serving another network | `undetermined: true` from `soroban-rpc/sac-balance`, with a `not retrievable:` claim |
+
+As for accounts, severity never changes. The exposure endpoint still takes
+only `G…` and `M…` accounts, because it lists Horizon trustlines.
 
 **What changes in the report.** The scan reads the holder's trustline from
 Horizon (`/accounts/{holder}`) and adds one finding, `check: "trustline"`
@@ -454,6 +484,22 @@ Response:
   trustline check, and `reason` when that asset's scan failed outright (the
   `finding` is then absent rather than rendered as a clear answer).
 
+Scanning and the page deadline:
+
+- A page's assets are scanned concurrently, at most `ExposureConcurrency`
+  at a time (default 4, set on `api.Server`; 1 scans sequentially). The bound
+  is per request, and the per-client rate limit below still applies. The
+  `assets[]` order is always the trustline order, whatever order the scans
+  finish in.
+- A page has a 90 s deadline. When it passes, the page returns the longest
+  run of assets, from the start of the page, whose scans finished in time, and
+  `next_cursor` is the first asset that did not, so the next page resumes
+  exactly there. Assets after it that did finish are not served out of order;
+  their upstream answers are cached for the next page.
+- If not even the first asset finished, it is returned as its interrupted
+  scan came back, marked `undetermined`, and `next_cursor` moves past it, so a caller
+  never re-requests the same cursor forever.
+
 Status codes:
 
 - `200 OK`: page returned. Individual assets may be undetermined — see each
@@ -507,6 +553,12 @@ emitted as:
 
 - `assay_scan_outcomes_total{class="..."}`: scan results per outcome class (`complete`, `undetermined`, `not_found`, `upstream_failure`).
 - `assay_source_failures_total{source="..."}`: scans whose report recorded that source as not having answered.
+- `assay_scheduler_last_start_age_seconds`: gauge, seconds since the last scheduled observation started (`-1` if none).
+- `assay_scheduler_last_success_age_seconds`: gauge, seconds since the last successful scheduled observation (`-1` if none).
+- `assay_scheduler_failures_total`: counter, failed scheduled observation scans.
+
+The JSON body carries the same scheduler values as `scheduler_last_start_age_seconds`,
+`scheduler_last_success_age_seconds`, and `scheduler_failures`.
 
 Status codes:
 
@@ -565,6 +617,13 @@ Response:
   ```sh
   assay serve -attested attested.json -staleness-window 36h
   ```
+- `scheduler`: scheduled-observation state from `assay serve -observe FILE`.
+  Informational: it never changes `status` or the HTTP code. Fields: `status`
+  (`not_configured`, `never_succeeded`, `ok`, `failing`, or `stale` when the
+  last success is older than twice the interval), `interval_secs`, `last_start`,
+  `last_success`, `last_start_age_secs`, `last_success_age_secs`, `failures`,
+  and `last_error` (present after a failure). Ages are `-1` when the event has
+  not happened. Without `-observe`, `status` is `not_configured`.
 
 Status codes:
 
@@ -592,3 +651,21 @@ Status codes:
 - [integrating.md](integrating.md) — how a consumer reads reports out of this
   API and gates on them.
 - [cli.md](cli.md) — the same reports from the command line.
+
+## TypeScript types
+
+`clients/ts/assay.d.ts` is generated from `openapi.yaml` with
+`openapi-typescript` and committed, so a TypeScript client can import the
+`paths` and `components` types without running a generator:
+
+```ts
+import type { paths, components } from "./clients/ts/assay.d.ts";
+
+type Report = components["schemas"]["Report"];
+type ScanResponse = paths["/api/v1/scan"]["get"]["responses"][200]["content"]["application/json"];
+```
+
+Regenerate the file with `make types` (or `./scripts/gen-types.sh`). The
+generator version is pinned in `scripts/gen-types.sh`; CI runs `make types`
+and fails when the committed file differs from the spec, so a change to
+`openapi.yaml` must include the regenerated types.

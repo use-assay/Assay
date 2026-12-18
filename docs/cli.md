@@ -1,4 +1,4 @@
-﻿# The CLI
+# The CLI
 
 `assay` is one binary with several subcommands. Commands that emit a document
 (`scan`, `attestation`, `history`) print human-readable JSON by default, and
@@ -37,6 +37,7 @@ usage:
 Commands that scan also accept:
   -cache-directory-ttl D   reuse a curated directory answer for D (0 disables)
   -cache-blocklist-ttl D   reuse a blocklist answer for D (0 disables)
+  -cache-asset-ttl D       reuse an asset metadata answer for D (0 disables)
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
@@ -79,7 +80,7 @@ The verify command additionally accepts:
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
-  -observe FILE           path to asset list file for scheduled observation
+  -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
   -trusted-proxies CIDR[,CIDR...]
@@ -128,6 +129,9 @@ network (SDF testnet, or `https://mainnet.sorobanrpc.com` on pubnet).
 ### The network (`-network`)
 
 Assay scans pubnet unless told otherwise. To scan testnet:
+
+See [networks.md](networks.md) for how each check behaves on testnet, the
+undetermined rules, the evidence binding and the `ASSAY_NETWORK` caveat.
 
 ```
 ./assay scan -network testnet CODE-ISSUER

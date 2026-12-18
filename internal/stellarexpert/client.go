@@ -136,6 +136,16 @@ const DefaultDirectoryTTL = AdvertisedMaxAge
 // a tighter blocklist window can set it lower, or to zero. See docs/caching.md.
 const DefaultBlocklistTTL = AdvertisedMaxAge
 
+// DefaultAssetTTL bounds how long asset metadata may be served from cache.
+// It matches the advertised window used by the other curated endpoints, so a
+// repeated scan of the same asset within the window makes no request.
+const DefaultAssetTTL = AdvertisedMaxAge
+
+// DefaultAssetMaxEntries bounds how many asset answers the cache holds. The
+// bound keeps a long-lived server from retaining an unbounded map when many
+// distinct assets are scanned; the oldest fetch is evicted first.
+const DefaultAssetMaxEntries = 1024
+
 // Options configures a Client, including its cache policy.
 type Options struct {
 	// DirectoryTTL is how long a directory answer may be served from cache,
@@ -145,17 +155,25 @@ type Options struct {
 	// BlocklistTTL is how long a blocklist answer may be served from cache.
 	// Zero disables blocklist caching.
 	BlocklistTTL time.Duration
+	// AssetTTL is how long asset metadata may be served from cache, measured
+	// from the fetch that produced it. Zero disables asset caching.
+	AssetTTL time.Duration
+	// AssetMaxEntries bounds the asset cache. A non-positive value uses
+	// DefaultAssetMaxEntries.
+	AssetMaxEntries int
 	// Now overrides the clock the cache uses for expiry. nil means time.Now.
 	// Tests set it to exercise expiry without sleeping.
 	Now func() time.Time
 }
 
 // DefaultOptions returns the production cache policy described by
-// DefaultDirectoryTTL and DefaultBlocklistTTL.
+// DefaultDirectoryTTL, DefaultBlocklistTTL and DefaultAssetTTL.
 func DefaultOptions() Options {
 	return Options{
-		DirectoryTTL: DefaultDirectoryTTL,
-		BlocklistTTL: DefaultBlocklistTTL,
+		DirectoryTTL:    DefaultDirectoryTTL,
+		BlocklistTTL:    DefaultBlocklistTTL,
+		AssetTTL:        DefaultAssetTTL,
+		AssetMaxEntries: DefaultAssetMaxEntries,
 	}
 }
 
@@ -295,6 +313,15 @@ type AssetRating struct {
 	Average float64 `json:"average"`
 }
 
+// assetResult is one cached asset lookup. It carries an error so a failed
+// lookup can be remembered for the short TTL instead of hammering a failing
+// endpoint on every scan. A nil Err with a nil Value is the source's "not
+// listed" answer, which is cached like any other successful answer.
+type assetResult struct {
+	Answer[Asset]
+	Err error
+}
+
 // Client reads StellarExpert's curated data sets.
 type Client struct {
 	BaseURL   string
@@ -306,6 +333,7 @@ type Client struct {
 
 	directory *cache.Cache[Answer[DirectoryEntry]]
 	blocklist *cache.Cache[Answer[BlockedDomain]]
+	asset     *cache.Cache[assetResult]
 }
 
 // New returns a Client for a given API root, defaulting to the public one and
@@ -327,6 +355,10 @@ func NewWithOptions(baseURL string, opts Options) *Client {
 	if now == nil {
 		now = time.Now
 	}
+	maxAssetEntries := opts.AssetMaxEntries
+	if maxAssetEntries <= 0 {
+		maxAssetEntries = DefaultAssetMaxEntries
+	}
 	return &Client{
 		BaseURL:   baseURL,
 		HTTP:      &http.Client{Timeout: 15 * time.Second},
@@ -334,6 +366,7 @@ func NewWithOptions(baseURL string, opts Options) *Client {
 		now:       now,
 		directory: cache.New[Answer[DirectoryEntry]](opts.DirectoryTTL, cache.WithClock(now)),
 		blocklist: cache.New[Answer[BlockedDomain]](opts.BlocklistTTL, cache.WithClock(now)),
+		asset:     cache.New[assetResult](opts.AssetTTL, cache.WithClock(now), cache.WithMaxEntries(maxAssetEntries)),
 	}
 }
 
@@ -508,13 +541,51 @@ func withinMaxAge(ctx context.Context, now func() time.Time, fetchedAt time.Time
 
 // Asset looks up StellarExpert's asset-level metadata and rating on the
 // network identified by its passphrase.
+//
+// It is a convenience wrapper around AssetAnswer for callers that do not need
+// the source's fetch time. A cached answer is served within AssetTTL, keyed by
+// network, code and issuer.
 func (c *Client) Asset(ctx context.Context, code, issuer, networkPassphrase string) (*Asset, error) {
-	var a Asset
-	found, err := c.get(ctx, c.AssetURLForNetwork(code, issuer, networkPassphrase), &a)
-	if err != nil || !found {
+	a, err := c.AssetAnswer(ctx, code, issuer, networkPassphrase)
+	if err != nil {
 		return nil, err
 	}
-	return &a, nil
+	return a.Value, nil
+}
+
+// AssetAnswer looks up StellarExpert's asset-level metadata and returns the
+// instant the source produced the answer. Within AssetTTL a repeated lookup for
+// the same network, code and issuer is served from cache without a request,
+// and FetchedAt is the original fetch time, never the hit time.
+//
+// A failed lookup is cached for the same short TTL so a failing endpoint is not
+// hammered on every scan. A "not listed" answer is a successful answer and is
+// cached like any other.
+func (c *Client) AssetAnswer(ctx context.Context, code, issuer, networkPassphrase string) (Answer[Asset], error) {
+	target := c.AssetURLForNetwork(code, issuer, networkPassphrase)
+	a, hit, err := lookup(ctx, c.now, c.asset, target, nil, func() (assetResult, error) {
+		var asset Asset
+		found, err := c.get(ctx, target, &asset)
+		at := c.now()
+		if err != nil {
+			// Return the failure as a cached result rather than a fetch error:
+			// the cache stores it for the short TTL, and the caller still gets
+			// the error. The next lookup inside the TTL does not hit the source.
+			return assetResult{Answer: Answer[Asset]{FetchedAt: at}, Err: err}, nil
+		}
+		if !found {
+			return assetResult{Answer: Answer[Asset]{FetchedAt: at}}, nil
+		}
+		return assetResult{Answer: Answer[Asset]{Value: &asset, FetchedAt: at}}, nil
+	})
+	if err != nil {
+		return Answer[Asset]{}, err
+	}
+	if a.Err != nil {
+		return Answer[Asset]{}, a.Err
+	}
+	a.FromCache = hit
+	return a.Answer, nil
 }
 
 // get returns found=false on 404 rather than an error, because "not listed" is

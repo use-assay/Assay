@@ -1,0 +1,100 @@
+{
+  "_links": {},
+  "_embedded": {
+    "records": [
+      {
+        "id": "260000000000000001",
+        "paging_token": "260000000000000001",
+        "transaction_successful": true,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "clawback",
+        "type_i": 19,
+        "created_at": "2026-11-02T10:00:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000001",
+        "asset_type": "credit_alphanum12",
+        "asset_code": "BERKSHIRE",
+        "asset_issuer": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "from": "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO",
+        "amount": "125.5000000"
+      },
+      {
+        "id": "260000000000000002",
+        "paging_token": "260000000000000002",
+        "transaction_successful": true,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "clawback_claimable_balance",
+        "type_i": 20,
+        "created_at": "2026-11-02T10:05:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000002",
+        "balance_id": "00000000da0d57da7d4850e7fc10d2a9d0ebc731f7afb40574c03395b17d49149b91f5be"
+      },
+      {
+        "id": "260000000000000003",
+        "paging_token": "260000000000000003",
+        "transaction_successful": true,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "set_trust_line_flags",
+        "type_i": 21,
+        "created_at": "2026-11-02T10:10:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000003",
+        "asset_type": "credit_alphanum4",
+        "asset_code": "BRK",
+        "asset_issuer": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "trustor": "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO",
+        "clear_flags": [1],
+        "clear_flags_s": ["authorized"],
+        "set_flags": [2],
+        "set_flags_s": ["authorized_to_maintain_liabilites"]
+      },
+      {
+        "id": "260000000000000004",
+        "paging_token": "260000000000000004",
+        "transaction_successful": true,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "allow_trust",
+        "type_i": 7,
+        "created_at": "2026-11-02T10:15:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000004",
+        "asset_type": "credit_alphanum4",
+        "asset_code": "BRK",
+        "asset_issuer": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "trustee": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "trustor": "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO",
+        "authorize": false,
+        "authorize_to_maintain_liabilities": false
+      },
+      {
+        "id": "260000000000000005",
+        "paging_token": "260000000000000005",
+        "transaction_successful": false,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "clawback",
+        "type_i": 19,
+        "created_at": "2026-11-02T10:20:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000005",
+        "asset_type": "credit_alphanum4",
+        "asset_code": "BRK",
+        "asset_issuer": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "from": "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO",
+        "amount": "1.0000000"
+      },
+      {
+        "id": "260000000000000006",
+        "paging_token": "260000000000000006",
+        "transaction_successful": true,
+        "source_account": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "type": "allow_trust",
+        "type_i": 7,
+        "created_at": "2026-11-02T10:25:00Z",
+        "transaction_hash": "bb00000000000000000000000000000000000000000000000000000000000006",
+        "asset_type": "credit_alphanum4",
+        "asset_code": "BRK",
+        "asset_issuer": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "trustee": "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+        "trustor": "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO",
+        "authorize": true,
+        "authorize_to_maintain_liabilities": false
+      }
+    ]
+  }
+}

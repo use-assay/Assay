@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,6 +36,50 @@ type exposureHorizonStub struct {
 	// accountMissing answers every /accounts request with Horizon's 404, the
 	// shape for an account the ledger does not know.
 	accountMissing bool
+	// assetDelays delays the /assets answer for individual asset codes, so
+	// scans finish in a different order than they started.
+	assetDelays map[string]time.Duration
+	// blockAssets holds the /assets answer for these codes until the request
+	// is cancelled: the asset never finishes inside the page deadline.
+	blockAssets map[string]bool
+
+	mu          sync.Mutex
+	inFlight    int // /assets requests being answered right now
+	maxInFlight int // the most that were ever answered at once
+}
+
+// enterAssets records one /assets request starting and returns its release.
+func (h *exposureHorizonStub) enterAssets() func() {
+	h.mu.Lock()
+	h.inFlight++
+	if h.inFlight > h.maxInFlight {
+		h.maxInFlight = h.inFlight
+	}
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		h.inFlight--
+		h.mu.Unlock()
+	}
+}
+
+func (h *exposureHorizonStub) peakAssets() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.maxInFlight
+}
+
+// sleepCtx waits for d or for the request to be cancelled.
+func sleepCtx(r *http.Request, d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	select {
+	case <-time.After(d):
+		return true
+	case <-r.Context().Done():
+		return false
+	}
 }
 
 func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,14 +90,15 @@ func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/assets"):
-		if h.assetsDelay > 0 {
-			select {
-			case <-time.After(h.assetsDelay):
-			case <-r.Context().Done():
-				return
-			}
-		}
+		defer h.enterAssets()()
 		code := r.URL.Query().Get("asset_code")
+		if h.blockAssets[code] {
+			<-r.Context().Done()
+			return
+		}
+		if !sleepCtx(r, h.assetsDelay) || !sleepCtx(r, h.assetDelays[code]) {
+			return
+		}
 		issuer := r.URL.Query().Get("asset_issuer")
 		if h.missingAssets[code] {
 			// Horizon's real answer for an asset it has no record of:
@@ -87,10 +133,20 @@ func newExposureServer(t *testing.T, stub *exposureHorizonStub) http.Handler {
 }
 
 func newExposureServerWithTimeout(t *testing.T, stub *exposureHorizonStub, timeout time.Duration) http.Handler {
+	return newExposureServerWith(t, stub, timeout, 0)
+}
+
+// newExposureServerWith also sets the page's scan concurrency; 0 keeps the
+// server default.
+func newExposureServerWith(t testing.TB, stub *exposureHorizonStub, timeout time.Duration, concurrency int) http.Handler {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.NewServer(log)
 	srv.ExposureTimeout = timeout
+	srv.ExposureConcurrency = concurrency
+	// Timing and ordering tests issue many requests from one client; the
+	// limiter is not what they measure.
+	srv.ExposureLimiter = api.NewRateLimiter(1000, 1000)
 
 	hSrv := httptest.NewServer(stub)
 	t.Cleanup(hSrv.Close)

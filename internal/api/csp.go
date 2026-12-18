@@ -10,9 +10,9 @@ import (
 
 const (
 	// UIScriptSHA256 is the base64-encoded SHA-256 digest of the inline <script> block in ui/index.html.
-	UIScriptSHA256 = "2ju/OLdiTIubslHjB7fD3ruCghnhLZychAMkXc+P1FU="
+	UIScriptSHA256 = "zrRPTXLWP9f+b8qaDVerLs53O7xL3v3HwpW3eRFdlOo="
 	// UIStyleSHA256 is the base64-encoded SHA-256 digest of the inline <style> block in ui/index.html.
-	UIStyleSHA256 = "nijy5j1NWnIjcLbb/zt1FoFQjF2gbKJG0DDF0k9PCAA="
+	UIStyleSHA256 = "2bPhUD2uxPdmfPeUCMg64RJI2L7oj7nc0SZ3JLCtr3Q="
 )
 
 // UICSP is the Content-Security-Policy header served with the embedded UI.
