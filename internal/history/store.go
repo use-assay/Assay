@@ -52,6 +52,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -208,10 +209,10 @@ func OpenWithLimits(path string, n, m int) (_ *Store, err error) {
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return nil, fmt.Errorf("history: decode %s: %w", path, err)
 		}
-		// v1 records have no Evidence field; it stays nil after decode, which
-		// is treated as an empty slice by observation(). v2+ records carry it.
-		if rec.Version != logVersion && rec.Version != 1 {
-			return nil, fmt.Errorf("history: decode %s: unsupported log record version %d, want %d",
+		// Older records lack the fields later versions added; they decode as
+		// empty, which every one of those fields defines as "not recorded".
+		if rec.Version < 1 || rec.Version > logVersion {
+			return nil, fmt.Errorf("history: decode %s: unsupported log record version %d, want at most %d",
 				path, rec.Version, logVersion)
 		}
 		s.insertLocked(rec.observation())
@@ -421,7 +422,11 @@ func (s *Store) persistLocked() error {
 //   - v1: asset, at, mechanics, severities, accountability, undetermined flags.
 //     Evidence was not persisted; reloaded observations have an empty slice.
 //   - v2: adds the evidence slice so EvidenceTransition survives a restart.
-const logVersion = 2
+//   - v3: adds network, check set and scanner identity, so a reloaded pair from
+//     different networks or scanners is still recognised as one. Older records
+//     reload with them empty; nothing is filled in, because which network or
+//     build produced them is not known.
+const logVersion = 3
 
 // logRecord is the persisted shape of one observation.
 //
@@ -431,8 +436,8 @@ const logVersion = 2
 // built from. Keeping the two apart means a change to how severity is
 // displayed cannot silently change what the log contains, and it keeps the log
 // independent of mechanics.Severity having a symmetric JSON encoding.
-// Accountability and Evidence are omitempty so a record written before those
-// fields existed decodes with empty values rather than failing to load.
+// Fields added after v1 are omitempty so a record written before they existed
+// decodes with empty values rather than failing to load.
 type logRecord struct {
 	Version            int                      `json:"v"`
 	Asset              mechanics.Asset          `json:"asset"`
@@ -444,6 +449,9 @@ type logRecord struct {
 	Evidence           []mechanics.Evidence     `json:"evidence,omitempty"`
 	Undetermined       bool                     `json:"undetermined"`
 	UndeterminedChecks []string                 `json:"undetermined_checks,omitempty"`
+	Network            horizon.Network          `json:"network,omitempty"`
+	CheckSet           []string                 `json:"checks,omitempty"`
+	Scanner            string                   `json:"scanner,omitempty"`
 }
 
 func record(o temporal.Observation) logRecord {
@@ -458,6 +466,9 @@ func record(o temporal.Observation) logRecord {
 		Evidence:           append([]mechanics.Evidence{}, o.Evidence...),
 		Undetermined:       o.Undetermined,
 		UndeterminedChecks: append([]string{}, o.UndeterminedChecks...),
+		Network:            o.Network,
+		CheckSet:           append([]string{}, o.CheckSet...),
+		Scanner:            o.Scanner,
 	}
 }
 
@@ -472,6 +483,9 @@ func (r logRecord) observation() temporal.Observation {
 		Evidence:           append([]mechanics.Evidence{}, r.Evidence...),
 		Undetermined:       r.Undetermined,
 		UndeterminedChecks: append([]string{}, r.UndeterminedChecks...),
+		Network:            r.Network,
+		CheckSet:           append([]string{}, r.CheckSet...),
+		Scanner:            r.Scanner,
 	}
 }
 

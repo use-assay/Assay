@@ -64,6 +64,14 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ### safety-registry
 
+- **2026-12-18 — `INTERFACE_VERSION` 5 → 6: attestors write their own
+  attestations.** `attest_as` and `revoke_as` let any address write and withdraw
+  its own entry, which `quorum` and `is_safe_quorum` read; until now nothing
+  could write one. They publish `("attest_as", attestor, asset)` and
+  `("revoke_as", attestor, asset)`. For the admin, `get_attestation` and the
+  quorum reads now use the more recent of its `attest` and `attest_as` entries.
+  The live registry is unchanged
+  ([#607](https://github.com/use-assay/Assay/issues/607)).
 - **2026-11-23 — error variants declared in ascending order.** `NotAttested`
   (5) and `NoPendingAdmin` (6) were declared out of order; they are now
   reordered to ascending numeric order so the next variant is harder to
@@ -129,6 +137,17 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-18 — transitions know what they compare.** Observations in
+  `GET /api/v1/history` and `assay diff -json` carry `network` and `checks`, and
+  history also carries `scanner`. Observations from different networks are
+  `unknown`, never a change. Movement between different scanner builds or check
+  sets has `attribution: scanner` and `scanner_changed: true`. The history log
+  writes version 3 and still reads 1 and 2; an older `assay` cannot read it after
+  an upgrade ([#615](https://github.com/use-assay/Assay/issues/615)).
+- **2026-12-18 — `assay serve` no longer grows with every new asset.** The source
+  caches kept each expired entry and finished request until the same key was
+  asked for again. Both are now dropped. Found by the new soak test
+  ([#618](https://github.com/use-assay/Assay/issues/618)).
 - **2026-12-18 — `assay doctor`, startup monitor, changelog gate, one Go
   version source.** `assay doctor` resolves the effective network, Horizon,
   Soroban RPC and StellarExpert settings from flags and environment, probes

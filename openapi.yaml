@@ -782,6 +782,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Evidence'
+        network:
+          type: string
+          description: >-
+            Passphrase of the network the facts were read from. Absent on
+            observations recorded before it was stored.
+        checks:
+          type: array
+          description: IDs of the checks that ran.
+          items:
+            type: string
+        scanner:
+          type: string
+          description: >-
+            Identity of the scanner build that took the observation. Absent
+            when it was not recorded.
     Transition:
       type: object
       description: >-
@@ -839,7 +854,12 @@ components:
           $ref: '#/components/schemas/Severity'
         attribution:
           type: string
-          enum: [none, capability, reputation, both]
+          enum: [none, capability, reputation, both, scanner]
+        scanner_changed:
+          type: boolean
+          description: >-
+            The two observations were taken by different scanner builds or with
+            different check sets. Any movement is then attributed to "scanner".
         deescalation:
           $ref: '#/components/schemas/Deescalation'
         accountability:
@@ -859,7 +879,7 @@ components:
           $ref: '#/components/schemas/Severity'
         attribution:
           type: string
-          enum: [none, capability, reputation, both]
+          enum: [none, capability, reputation, both, scanner]
           description: The axis that produced the fall.
         sources:
           type: array

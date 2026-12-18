@@ -3,7 +3,11 @@
 **Status: Scheme C is implemented in the registry.** This document answers
 [#88](https://github.com/use-assay/Assay/issues/88), records the design
 rationale, and compares the alternatives and their costs. The implementation
-lives in the safety registry; this document does not change its contract.
+lives in the safety registry: attestors write with `attest_as` and withdraw with
+`revoke_as`, and consumers read with `quorum` and `is_safe_quorum`
+([contract-interface.md](contract-interface.md#attest_as-and-revoke_as-attesting-under-your-own-address)).
+No independent attestors are online yet, and the live testnet registry predates
+all of it.
 
 ## The problem
 
@@ -364,10 +368,10 @@ The open questions for Scheme C are resolved as follows:
 
 ### 2. Migration path from `Safety(asset)` storage
 - **Dual storage / compatibility period:**
-  - Storage is re-keyed to `Attestation(attestor, asset)` for multi-attestor attestations.
+  - Storage is re-keyed to `Attestation(attestor, asset)` for multi-attestor attestations, written by `attest_as(attestor, asset, severity, flags, evidence_hash)` and removed by `revoke_as(attestor, asset)`. Each requires `attestor`'s own authorization and nothing else, so anyone can write under their own address and no one under another's.
   - The admin's legacy single-attestor writes (`Safety(asset)`) and reads (`get_safety`, `is_safe`) remain supported during the migration window.
   - Multi-attestor entrypoint `get_attestation(attestor, asset)` reads a specific attestor's entry.
-  - `quorum` and `is_safe_quorum` evaluate multi-attestor entries. If a legacy entry exists for the admin and the admin is named in `attestors`, the contract resolves the entry seamlessly.
+  - `quorum` and `is_safe_quorum` evaluate multi-attestor entries. If a legacy entry exists for the admin and the admin is named in `attestors`, the contract uses it as the admin's attestation. If the admin also wrote one with `attest_as`, the more recent of the two counts, and the higher severity when both landed in the same ledger. `revoke` and `revoke_as` each remove only their own entry.
 - **Deprecation schedule:** Single-attestor admin writes are slated for deprecation once independent scanner operators are online; read functions will remain available for at least two interface versions.
 
 ### 3. Recommended default attestor set
@@ -376,7 +380,7 @@ The open questions for Scheme C are resolved as follows:
 - Integrators are explicitly informed in documentation that consumer-chosen quorum requires choosing independent operators; naming multiple endpoints operated by the same party collapses trust back to Scheme A.
 
 ### 4. Visibility and alerting for `revoke` and `Contested`
-- **Revocation events:** The `Revoked` event carries `attestor` and `asset` as topics (`("revoke", attestor, asset)`), allowing indexers and scanner pipelines to monitor both writes and retractions by attestor address.
+- **Revocation events:** `attest_as` and `revoke_as` publish `("attest_as", attestor, asset)` and `("revoke_as", attestor, asset)`, allowing indexers and scanner pipelines to monitor both writes and retractions by attestor address. The labels differ from the admin's `("attest", asset)` and `("revoke", asset)` so that an indexer of those cannot mistake a stranger's write for the admin's.
 - **Contested visibility:**
   - `quorum()` returns `Quorum::Contested(count)` (where `count >= threshold`) when responding attestors disagree on severity or flags. Observers and the scanner pipeline can monitor quorum evaluation or poll `get_attestation` for active assets to alert when an attestor disagrees with consensus.
   - Conservative aggregation ensures that during a `Contested` condition, safety is preserved because danger is never lowered.

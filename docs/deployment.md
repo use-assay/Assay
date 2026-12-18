@@ -497,7 +497,8 @@ From this change onward the contract extends TTLs itself:
 | `init` | contract instance and code, to the network maximum |
 | `attest` | the attestation entry, plus the instance and code, to the network maximum |
 | `attest_many` | every attestation entry in the batch, plus the instance and code, to the network maximum |
-| `revoke` | the instance and code (the entry is removed, so it has no TTL) |
+| `attest_as` | the attestor's entry, plus the instance and code, to the network maximum |
+| `revoke`, `revoke_as` | the instance and code (the entry is removed, so it has no TTL) |
 | `get_safety`, `is_safe`, `is_safe_masked` | nothing |
 
 The maximum comes from the host (`env.storage().max_ttl()`), not from a
@@ -717,7 +718,7 @@ Two-step transfer prevents accidental transfer to an unowned address or typo:
 After `accept_admin` succeeds, `new_admin` becomes the sole authorized attester and the old admin key loses all write permissions. `cancel_admin_transfer` withdraws a proposal before it is accepted; it leaves the current admin in place, emits an event, and makes a subsequent `accept_admin` fail with `NoPendingAdmin`.
 
 > [!NOTE]
-> Redeploying contract code: Adding `transfer_admin`, `accept_admin`, and `cancel_admin_transfer` requires redeploying the registry contract on testnet because Soroban contract WASM is immutable without an explicit upgrade entrypoint. Redeploying requires running `init(admin)` on the newly deployed instance and re-submitting attestations for the corpus assets.
+> Redeploying contract code: Adding `transfer_admin`, `accept_admin`, and `cancel_admin_transfer` requires redeploying the registry contract on testnet because Soroban contract WASM is immutable without an explicit upgrade entrypoint. Redeploying requires running `init(admin)` on the newly deployed instance and re-submitting attestations for the corpus assets. The same applies to `attest_as` and `revoke_as` (interface version 6): the live registry does not have them, so `is_safe_quorum` cannot be used against it.
 
 ## What this deployment is not
 

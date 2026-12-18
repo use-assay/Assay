@@ -3,12 +3,14 @@ package history_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -394,5 +396,64 @@ func mustAppend(t *testing.T, s *history.Store, o temporal.Observation) {
 	t.Helper()
 	if err := s.Append(o); err != nil {
 		t.Fatalf("Append: %v", err)
+	}
+}
+
+// A reload must not lose what makes two observations comparable, or a
+// cross-network pair would turn valid after a restart.
+func TestStoreFilePersistsNetworkChecksAndScanner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	s, err := history.Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for day, network := range map[int]horizon.Network{1: horizon.TestNet, 2: horizon.PublicNet} {
+		o := obs("AQUA", aquaIssuer, at(day), 0)
+		o.Network, o.CheckSet, o.Scanner = network, []string{"capability"}, "v1.2.3"
+		mustAppend(t, s, o)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened, err := history.Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	got := reopened.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+	if len(got) != 2 || got[0].Network != horizon.TestNet || got[0].Scanner != "v1.2.3" ||
+		len(got[0].CheckSet) != 1 || got[0].CheckSet[0] != "capability" {
+		t.Fatalf("lost on reopen: %+v", got)
+	}
+	if tr := temporal.Of(got); tr.State != temporal.Unknown {
+		t.Errorf("a reloaded cross-network pair is %q, want unknown", tr.State)
+	}
+}
+
+// Logs written by earlier versions still load, with the fields they never had
+// left empty; a version this build does not know is refused.
+func TestStoreReadsOlderLogVersions(t *testing.T) {
+	record := func(v int) string {
+		return fmt.Sprintf(`{"v":%d,"asset":{"code":"AQUA","issuer":%q},"at":"2026-09-01T00:00:00Z",`+
+			`"mechanics":2,"base_severity":2,"severity":2,"undetermined":false}`+"\n", v, aquaIssuer)
+	}
+	for v, readable := range map[int]bool{0: false, 1: true, 2: true, 3: true, 4: false} {
+		path := filepath.Join(t.TempDir(), "history.jsonl")
+		if err := os.WriteFile(path, []byte(record(v)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := history.Open(path)
+		if (err == nil) != readable {
+			t.Errorf("v%d: Open error = %v, want readable %t", v, err, readable)
+		}
+		if err != nil {
+			continue
+		}
+		got := s.List(mechanics.Asset{Code: "AQUA", Issuer: aquaIssuer})
+		if len(got) != 1 || got[0].Network != "" || got[0].Scanner != "" || len(got[0].CheckSet) != 0 {
+			t.Errorf("v%d: loaded %+v, want one observation with nothing invented", v, got)
+		}
+		_ = s.Close()
 	}
 }

@@ -456,8 +456,8 @@ to tell.
 
 ### Failed scheduled runs
 
-The three scheduled workflows — Reproducibility, Security, and Deployment
-drift — report their outcome through a tracking issue instead of ending red
+The scheduled workflows that check something — Reproducibility, Security,
+Deployment drift, Differential and Soak among them — report their outcome through a tracking issue instead of ending red
 into the void ([#277](https://github.com/use-assay/Assay/issues/277)). One
 issue per workflow, titled `Scheduled workflow failure: <workflow>` and
 labelled `scheduled-failure`: a failure opens it, or comments on it, with the

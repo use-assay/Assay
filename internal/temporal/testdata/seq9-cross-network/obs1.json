@@ -1,0 +1,18 @@
+{
+  "asset": {
+    "code": "DOGE",
+    "issuer": "GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P"
+  },
+  "at": "2026-11-01T00:00:00Z",
+  "mechanics": 0,
+  "base_severity": "clear",
+  "severity": "clear",
+  "undetermined": false,
+  "network": "Test SDF Network ; September 2015",
+  "checks": [
+    "capability",
+    "reputation",
+    "sep1-domain"
+  ],
+  "scanner": "v1.0.0"
+}

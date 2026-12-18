@@ -485,6 +485,11 @@ Filter on the registry contract id and the two-topic layout `(label, asset)`:
 | attest (one per `attest`, and one per element of `attest_many`, in batch order) | `Symbol("attest")` | asset SAC `Address` | `severity: u32`, `flags: u32`, `attested_at: u64` |
 | revoke | `Symbol("revoke")` | asset SAC `Address` | `revoked_at: u64` |
 
+Registries built from current source also publish `("attest_as", attestor, asset)`
+and `("revoke_as", attestor, asset)`. **Anyone can publish these**, under their
+own address, so ignore them unless you trust that attestor
+([contract-interface.md](contract-interface.md#attestation-events)).
+
 A `revoke` is the only signal that an attestation was withdrawn on purpose.
 Storage archival publishes **no** event: an archived attestation is restored on
 access and reads back unchanged, so an asset that has gone quiet is not a

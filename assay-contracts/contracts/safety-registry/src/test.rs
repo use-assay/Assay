@@ -2,6 +2,7 @@
 
 extern crate std;
 
+pub mod attest_as;
 pub mod fail_closed;
 
 use super::*;
@@ -2410,9 +2411,10 @@ fn version_returns_interface_version() {
 /// so a reader can tell which evidence encoding its `evidence_hash` used.
 /// Version 4 is the #567 change: `Quorum::InvalidArguments` joined the enum.
 /// Version 5 is the #565 change: `Attested` carries the complete stored value.
+/// Version 6 is the #607 change: `attest_as`, `revoke_as` and their events.
 #[test]
 fn interface_version_is_abi() {
-    assert_eq!(INTERFACE_VERSION, 5);
+    assert_eq!(INTERFACE_VERSION, 6);
 }
 
 /// A bump that is not recorded leaves a consumer holding `version() == N` with

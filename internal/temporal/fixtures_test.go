@@ -144,6 +144,10 @@ func TestSequencesProduceExpectedTransitions(t *testing.T) {
 		accountabilityFrom, accountabilityTo mechanics.Accountability
 		accountabilityChanged                bool
 
+		// scannerChanged is whether the pair must be marked as taken by
+		// different scanners or check sets.
+		scannerChanged bool
+
 		// mechanicsMoved records whether anything in the full bitset moved, so
 		// a sequence in which nothing at all changed cannot be asserted as an
 		// evidence-only change, and vice versa.
@@ -268,6 +272,40 @@ func TestSequencesProduceExpectedTransitions(t *testing.T) {
 			accountabilityTo:      mechanics.AccountabilityUnverified,
 			accountabilityChanged: true,
 		},
+		{
+			dir:   "seq9-cross-network",
+			why:   "the same code and issuer on two networks is two assets, not an issuer adding clawback",
+			state: temporal.Unknown,
+
+			mechanicsMoved: true,
+			reasonContains: "different networks",
+		},
+		{
+			dir:   "seq10-scanner-change",
+			why:   "a rule changed between releases: the flags did not move, so neither did the issuer",
+			state: temporal.Valid,
+
+			attribution:    temporal.AttributionScanner,
+			scannerChanged: true,
+
+			baseBefore: mechanics.Low, baseAfter: mechanics.Medium,
+			severityBefore: mechanics.Low, severityAfter: mechanics.Medium,
+		},
+		{
+			dir:   "seq11-check-set-change",
+			why:   "the reputation check did not run: its missing evidence is not a withdrawn listing",
+			state: temporal.Valid,
+
+			attribution:    temporal.AttributionScanner,
+			scannerChanged: true,
+
+			baseBefore: mechanics.Clear, baseAfter: mechanics.Clear,
+			severityBefore: mechanics.Critical, severityAfter: mechanics.Clear,
+
+			deescalation: true,
+
+			mechanicsMoved: true,
+		},
 	}
 
 	asserted := map[string]bool{}
@@ -302,6 +340,10 @@ func TestSequencesProduceExpectedTransitions(t *testing.T) {
 			if moved := tr.From.Mechanics != tr.To.Mechanics; moved != tc.mechanicsMoved {
 				t.Errorf("full bitset moved = %t, want %t (from %d to %d)",
 					moved, tc.mechanicsMoved, tr.From.Mechanics, tr.To.Mechanics)
+			}
+
+			if tr.ScannerChanged != tc.scannerChanged {
+				t.Errorf("scanner changed = %t, want %t", tr.ScannerChanged, tc.scannerChanged)
 			}
 
 			added := temporal.Added(tr.From, tr.To)

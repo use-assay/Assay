@@ -854,8 +854,12 @@ func describeTransition(t temporal.Transition) (string, string) {
 		parts = append(parts, "removed "+strings.Join(t.RemovedNames, ", "))
 	}
 	if len(parts) == 0 {
-		return "no change", "no capability bit moved; severity " +
+		reason := "no capability bit moved; severity " +
 			t.SeverityBefore.String() + " -> " + t.SeverityAfter.String()
+		if t.Attribution != temporal.AttributionNone {
+			reason += " (" + string(t.Attribution) + ")"
+		}
+		return "no change", reason
 	}
 	return strings.Join(parts, "; "), "severity " +
 		t.SeverityBefore.String() + " -> " + t.SeverityAfter.String() +

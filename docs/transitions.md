@@ -35,6 +35,13 @@ this document introduces no new severity semantics, and neither does the code:
 | `undetermined` | `Report.Undetermined` | whether a source it depends on failed to answer |
 | `undetermined_checks` | `Report.UndeterminedChecks` | which checks could not complete |
 | `evidence` | `Report.Evidence` | the attributed evidence the scan consumed |
+| `network` | `Report.Network` | passphrase of the network the facts were read from |
+| `checks` | `Report.CheckSet` | IDs of the checks that ran |
+| `scanner` | `version.Current()`, when `Report.ScannerBound` | which scanner build took it, the same identity the v4 preimage binds |
+
+The last three say what took the observation and from where. They are empty on
+observations recorded before they were stored, and an empty value means "not
+recorded", never a default.
 
 The full bit set is carried rather than only the capability bits, so an
 observation taken today can answer a question about a bit Assay does not compare
@@ -82,10 +89,11 @@ capability and "the issuer got listed" a statement about reputation.
 A transition is only an answer when the inputs support one. The three states are
 distinct in the type, not only in prose:
 
-- **valid** — two complete observations with distinct times. The difference is
-  derived, and an empty difference means *no change*.
+- **valid** — two complete observations with distinct times, of the same network.
+  The difference is derived, and an empty difference means *no change*.
 - **unknown** — one or both observations are undetermined, because a source that
-  observation depends on did not answer. No transition can be derived, and that
+  observation depends on did not answer, or the two are not from the same
+  network. No transition can be derived, and that
   is reported. It is **not** "no change": a source that failed could have hidden
   exactly the change being asked about. This is the same rule the rest of the
   repo enforces — "'we could not check' and 'this is fine' are different answers
@@ -108,6 +116,37 @@ A caller therefore has to read the state, not only the bits. An empty difference
 with state `valid` is a real answer; an empty difference with state `unknown` or
 `missing` is the absence of one. The type exists to make that distinction
 unmissable.
+
+### What makes two observations comparable
+
+Two observations can differ because the issuer acted, or because they were taken
+differently ([#615](https://github.com/use-assay/Assay/issues/615)).
+
+**Different networks are never compared.** The same code and issuer on testnet
+and on pubnet are two assets. Comparing them would report "the issuer added
+clawback" about an issuer who did nothing, so the pair is `unknown` and the
+reason names both networks. If only one side records its network, the pair is
+`unknown` too, since they cannot be shown to match. If neither does, both predate
+the field, and they are compared as before.
+
+**Different scanners are compared, but the cause is the scanner.** When the
+scanner build or the check set differs, `scanner_changed` is true. The bits that
+moved are still reported, since they are what each scan read, but any movement is
+attributed to [`scanner`](#severity-movement-and-attribution) rather than to the
+issuer or a curator. An identity recorded on only one side counts as a
+difference, because a change there cannot be ruled out.
+
+Upgrading `assay serve` to the first version that records these fields therefore
+gives each asset with stored history one `unknown` transition, between its last
+old observation and its first new one.
+
+Two limits:
+
+- Builds with no release version all identify as `devel`
+  ([contract-interface.md](contract-interface.md#the-preimage-binds-the-scanner-identity)),
+  so a rule change between two of them is not detected.
+- A saved report does not name the build that wrote it, so `assay diff` detects a
+  changed network or check set, but not a changed build.
 
 ### Handling undetermined observations
 
@@ -147,7 +186,12 @@ no adjacent pair.
 | `held` / `held_names` | every capability bit present in at least one observation |
 | `latest` / `latest_names` | capability bits of the most recent observation |
 | `withdrawn` / `withdrawn_names` | held at some point, absent in the most recent observation |
-| `state` | `valid`; `unknown` when any observation is undetermined (held may be incomplete); `missing` when there are none |
+| `state` | `valid`; `unknown` when any observation is undetermined (held may be incomplete) or the networks differ; `missing` when there are none |
+
+The summary covers the network of the most recent observation. Observations from
+another network are left out, not counted, and reported in `reason`: a power held
+on testnet was not held on pubnet. An observation that records no network is
+kept, because dropping it could hide a power that was held.
 
 A bit present in an undetermined observation still counts as held: presence was
 read; only absence is in doubt. `assay history -server` uses both — one
@@ -171,7 +215,10 @@ Attribution is derived from the pair, not guessed from the size of the move:
 - **reputation** — an escalation was gained or lost (`severity` above `base`)
   while `base_severity` held still.
 - **both** — both happened in the interval.
-- **none** — neither happened.
+- **scanner** — something moved, and the two observations were not taken by the
+  same scanner build and check set. The movement cannot be credited to the issuer
+  or a curator, whichever axis it is on.
+- **none** — nothing moved.
 
 This is what makes a reputation-only move impossible to attribute to capability:
 the capability test reads base severity, and base did not move.
@@ -193,7 +240,7 @@ between two complete observations:
 | Field | Meaning |
 | --- | --- |
 | `from` / `to` | final severity before and after; `to` is strictly lower |
-| `attribution` | the axis that produced the fall (`reputation`, `capability`, or `both`) |
+| `attribution` | the axis that produced the fall (`reputation`, `capability`, `both`, or `scanner`) |
 | `sources` | the evidence sources that withdrew an escalation-causing claim, sorted and deduplicated |
 | `reason` | plain language: what fell, from where to where, and which sources were observed to withdraw |
 
@@ -210,6 +257,10 @@ evidence records a withdrawal — a capability removal lowers severity with no
 source involved — and `reason` then says so rather than letting an empty list
 read as “no source was involved”. A reputation-only fall with no visible
 withdrawal is reported as **unexplained**, not as a confirmed retraction.
+
+When the fall is attributed to `scanner`, `sources` is always empty. If the
+reputation check did not run, its evidence is missing because nobody asked, not
+because a curator withdrew a listing.
 
 Two boundaries follow from the state rule. A comparison that could not be made
 (`unknown` or `missing`) emits **no** de-escalation, because “did not fall” and
@@ -359,7 +410,9 @@ comparison reads from, rather than against an idealised model:
 
 - Every `Observation` field is a copy of a field that file already defines.
   `Mechanics`, `Base`, `Severity`, `Undetermined`, and `UndeterminedChecks` come
-  from `Report`; `At` is `Report.ScannedAt`; `Asset` is `Report.Asset`.
+  from `Report`; `At` is `Report.ScannedAt`; `Asset` is `Report.Asset`. The one
+  exception is `Scanner`: a report says whether it is bound to the scanner, and
+  `version.Current()` says which.
 - The capability bits are exactly the mechanics the `CapabilityCheck` uses to set
   base severity (`auth_required`, `auth_revocable`, `auth_clawback_enabled`).
   Nothing this document calls a capability is derived from a check that is not
@@ -408,7 +461,9 @@ publishes these comparisons live in [history.md](history.md), not here.
 The de-escalation case is pinned by
 `TestDeescalationWithdrawnListing` (unit) and
 `TestSequencesProduceExpectedTransitions/seq7-withdrawn-listing` (committed
-fixture), which threat model class 4 cites.
+fixture), which threat model class 4 cites. Comparability is pinned by the
+fixtures `seq9-cross-network`, `seq10-scanner-change` and
+`seq11-check-set-change`.
 
 ## Verification
 

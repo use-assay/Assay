@@ -737,6 +737,12 @@ export interface components {
             undetermined: boolean;
             undetermined_checks?: string[];
             evidence?: components["schemas"]["Evidence"][];
+            /** @description Passphrase of the network the facts were read from. Absent on observations recorded before it was stored. */
+            network?: string;
+            /** @description IDs of the checks that ran. */
+            checks?: string[];
+            /** @description Identity of the scanner build that took the observation. Absent when it was not recorded. */
+            scanner?: string;
         };
         /** @description The derived difference between two consecutive observations. A state other than "valid" means no comparison could be made; it never means "no change". */
         Transition: {
@@ -757,7 +763,9 @@ export interface components {
             severity_before: components["schemas"]["Severity"];
             severity_after: components["schemas"]["Severity"];
             /** @enum {string} */
-            attribution: "none" | "capability" | "reputation" | "both";
+            attribution: "none" | "capability" | "reputation" | "both" | "scanner";
+            /** @description The two observations were taken by different scanner builds or with different check sets. Any movement is then attributed to "scanner". */
+            scanner_changed?: boolean;
             deescalation?: components["schemas"]["Deescalation"];
             accountability: components["schemas"]["AccountabilityMovement"];
         };
@@ -769,7 +777,7 @@ export interface components {
              * @description The axis that produced the fall.
              * @enum {string}
              */
-            attribution: "none" | "capability" | "reputation" | "both";
+            attribution: "none" | "capability" | "reputation" | "both" | "scanner";
             /** @description Evidence sources that withdrew an escalation-causing claim, sorted and deduplicated. Empty when severity fell without a source's evidence recording the withdrawal. */
             sources: string[];
             reason?: string;

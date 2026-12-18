@@ -14,11 +14,19 @@ The example simulates read-only contract calls (`get_safety` and `is_safe`) agai
 
 ```bash
 cd examples/typescript-frontend
-npm install
+npm ci
 npm run build
 npm test
 npm run start
 ```
+
+`npm test` runs offline. `npm run start` reads the live testnet registry.
+
+CI covers this example: the [`TypeScript example`](../../.github/workflows/typescript-example.yml)
+workflow builds and tests it on every pull request that changes the example, the
+registry contract source or `docs/contract-interface.md`. The tests compare the
+reader with the contract's `Safety` struct, so a field added there without the
+reader handling it fails the build. Dependabot keeps the npm dependencies current.
 
 ## Usage
 

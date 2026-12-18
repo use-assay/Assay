@@ -75,14 +75,13 @@ type Cache[T any] struct {
 	mu      sync.Mutex
 	entries map[string]Entry[T]
 	flights map[string]*flight[T]
-	now     func() time.Time
+	// nextSweep is when storeLocked next drops expired entries.
+	nextSweep time.Time
+	now       func() time.Time
 }
 
 type flight[T any] struct {
 	waiters []chan flightResult[T]
-	done    bool
-	value   Entry[T]
-	err     error
 }
 
 type flightResult[T any] struct {
@@ -187,36 +186,15 @@ func (c *Cache[T]) GetOrFetch(key string, fetch func() (Entry[T], error)) (Entry
 
 	// Check for an in-flight fetch for this key.
 	if f, ok := c.flights[key]; ok {
-		// If the flight is done and has no waiters, it's stale — remove it and
-		// start a new fetch. This avoids a race where a fast fetch completes
-		// before other callers can register as waiters.
-		if f.done && len(f.waiters) == 0 {
-			delete(c.flights, key)
-		} else {
-			// Create a channel for this waiter and register it.
-			ch := make(chan flightResult[T], 1)
-			f.waiters = append(f.waiters, ch)
-			c.mu.Unlock()
-			// Wait for the in-flight fetch to complete.
-			result := <-ch
-			c.mu.Lock()
-			// Remove this waiter's channel from the list.
-			for i, w := range f.waiters {
-				if w == ch {
-					f.waiters = append(f.waiters[:i], f.waiters[i+1:]...)
-					break
-				}
-			}
-			if len(f.waiters) == 0 && f.done {
-				delete(c.flights, key)
-			}
-			c.mu.Unlock()
-			return result.value, true, result.err
-		}
+		ch := make(chan flightResult[T], 1)
+		f.waiters = append(f.waiters, ch)
+		c.mu.Unlock()
+		result := <-ch
+		return result.value, true, result.err
 	}
 
-	// No cached entry and no in-flight fetch (or stale flight cleaned up): start one.
-	f := &flight[T]{waiters: make([]chan flightResult[T], 0)}
+	// No cached entry and no in-flight fetch: start one.
+	f := &flight[T]{}
 	c.flights[key] = f
 	c.mu.Unlock()
 
@@ -224,30 +202,43 @@ func (c *Cache[T]) GetOrFetch(key string, fetch func() (Entry[T], error)) (Entry
 	val, err := fetch()
 
 	c.mu.Lock()
-	f.done = true
+	defer c.mu.Unlock()
+	// The flight ends here. Waiters only register under the lock while it is in
+	// the map, so none can be missed, and keeping it would retain one record
+	// for every key ever looked up.
+	delete(c.flights, key)
+	var stored Entry[T]
 	if err == nil {
 		// Stamp FetchedAt if not set by caller.
 		if val.FetchedAt.IsZero() {
 			val.FetchedAt = c.now()
 		}
-		c.entries[key] = val
-		c.evictLocked()
-		f.value = val
+		c.storeLocked(key, val)
+		stored = val
 	}
-	f.err = err
-	// Notify all waiters.
-	result := flightResult[T]{value: f.value, err: err}
+	// Each channel is buffered for its single result, so no send can block.
 	for _, ch := range f.waiters {
-		ch <- result
+		ch <- flightResult[T]{value: stored, err: err}
 	}
-	f.waiters = nil
-
-	// Keep the flight in the map (with done=true, waiters=nil) so that callers
-	// arriving during the fetch can still register as waiters. The next caller
-	// to find a done flight with no waiters will clean it up (see above).
-	c.mu.Unlock()
 
 	return val, false, err
+}
+
+// storeLocked stores an entry and, at most once per TTL, drops every expired
+// one. Get only discards an expired entry when the same key is asked for
+// again, so without this a server looking up ever-new keys would keep one
+// entry for each of them. The caller holds c.mu.
+func (c *Cache[T]) storeLocked(key string, e Entry[T]) {
+	if now := c.now(); !now.Before(c.nextSweep) {
+		for k, old := range c.entries {
+			if !now.Before(old.FetchedAt.Add(c.ttl)) {
+				delete(c.entries, k)
+			}
+		}
+		c.nextSweep = now.Add(c.ttl)
+	}
+	c.entries[key] = e
+	c.evictLocked()
 }
 
 // Put stores an entry under key. A zero FetchedAt is stamped with the cache's
@@ -266,8 +257,7 @@ func (c *Cache[T]) Put(key string, e Entry[T]) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries[key] = e
-	c.evictLocked()
+	c.storeLocked(key, e)
 }
 
 // evictLocked drops entries until the cache is within its size bound. The
@@ -288,7 +278,7 @@ func (c *Cache[T]) evictLocked() {
 }
 
 // Len reports how many entries the cache holds, including expired entries that
-// have not been read since they expired. It is for tests and diagnostics.
+// have been neither read nor swept since they expired. It is for tests and diagnostics.
 func (c *Cache[T]) Len() int {
 	if c == nil {
 		return 0

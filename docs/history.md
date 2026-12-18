@@ -74,14 +74,16 @@ this document does not claim otherwise.
 | `max_assets` | the global cap on assets the store retains (see [Bounds](#bounds-two-of-them)) |
 
 An observation carries `mechanics` (the full bitset, as a number), `base_severity`
-and `severity` (level names), and `undetermined` with `undetermined_checks`. The
+and `severity` (level names), and `undetermined` with `undetermined_checks`.
+`network`, `checks` and `scanner` say where and by what it was taken, and are
+absent on observations recorded before they were stored. The
 full bitset is stored rather than only the capability bits, so a later question
 about a bit the comparison does not handle yet can be answered without re-taking
 the observation.
 
 `transitions` entries are the same shape `internal/temporal` produces from two
 observations: `added`/`removed` capability bits with names, severity before and
-after, an `attribution` (`capability`, `reputation`, `both`, or `none`), and an
+after, an `attribution` (`capability`, `reputation`, `both`, `scanner`, or `none`), `scanner_changed` when the two were not taken by the same build and checks, and an
 `accountability` movement with `from`/`to` values and its own `state`. They are
 computed per request, never stored; the accountability axis is specified in
 [transitions.md](transitions.md#accountability-movement).
@@ -210,7 +212,9 @@ The store lives in [`internal/history`](../internal/history):
   the API displays, and every record carries a `v` field. A future change to
    either shape cannot be read as this one. `accountability` is persisted so a
    reopened log can still derive an accountability movement; older records
-   without the field load with it empty rather than failing to open.
+   without the field load with it empty rather than failing to open. Version 3
+  added `network`, `checks` and `scanner` under the same rule. A version this
+  build does not know is refused, so an older `assay` cannot open a newer log.
 
 ### Durability and writers
 

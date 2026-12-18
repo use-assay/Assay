@@ -1,0 +1,85 @@
+name: Soak
+
+# Weekly soak of the assay serve handler (#618): mixed traffic against failing
+# upstreams, asserting that goroutines, heap and open files stay flat. What it
+# covers and the growth it tolerates are in docs/serving.md ("Soak test"). It
+# needs no network, but it takes minutes and measures rather than compares, so
+# it is deliberately not on the PR path; ci.yml only vets it.
+on:
+  schedule:
+    # Weekly, Monday 08:00 UTC, after the differential run at 07:00.
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: How long to apply load, as a Go duration (at most 45m)
+        type: string
+        default: 15m
+
+permissions:
+  contents: read
+  # The notification step opens/closes the workflow's tracking issue on
+  # scheduled runs, the same pattern as the reproducibility job (#277).
+  issues: write
+
+jobs:
+  soak:
+    name: Soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: soak the API handler
+        id: soak
+        env:
+          # Through the environment, so the input is never parsed as shell.
+          DURATION: ${{ inputs.duration || '15m' }}
+        run: |
+          set +e
+          go test -tags soak ./internal/api/ -run Soak -v -timeout 55m \
+            -soak.duration="$DURATION" 2>&1 | tee soak.log
+          rc=${PIPESTATUS[0]}
+          set -e
+
+          {
+            echo "### Soak ($DURATION)"
+            echo
+            echo '```'
+            cat soak.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      # One tracking issue per workflow: opened on failure, closed by the next
+      # green run. Schedule-only; see scripts/notify-scheduled-failure.sh.
+      - name: notify on scheduled failure
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          outcome=success
+          if [ "${{ job.status }}" = "failure" ]; then
+            outcome=failure
+          fi
+
+          step_args=()
+          if [ "${{ steps.soak.outcome }}" = "failure" ]; then
+            step_args=(--step "soak the API handler")
+          fi
+
+          summary_args=()
+          if [ -f soak.log ]; then
+            summary_args=(--summary-file soak.log)
+          fi
+
+          ./scripts/notify-scheduled-failure.sh \
+            --workflow "${{ github.workflow }}" \
+            --outcome "$outcome" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            "${step_args[@]}" "${summary_args[@]}"

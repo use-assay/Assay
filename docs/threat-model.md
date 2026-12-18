@@ -131,12 +131,21 @@ an outage Assay can fix.
 
 **Verdict: defended.**
 
-There is no path by which an outside party can write storage:
+There is no path by which an outside party can change what `get_safety` and
+`is_safe` read, or what another attestor is recorded as saying:
 
-- Every write path (`attest`, `attest_many`, `revoke`) requires the admin's
-  `require_auth`, and the gate never depends on a writer having been correct:
+- Every write path to the admin's entries (`attest`, `attest_many`, `revoke`,
+  `revoke_many`) requires the admin's `require_auth`, and the gate never depends on a writer having been correct:
   `is_safe` re-checks the confiscation invariant even though `attest` already
   rejects it.
+- `attest_as` and `revoke_as` are open to anyone, but the entry is keyed by the
+  attestor whose `require_auth` passed. `is_safe` never reads those entries, and
+  a quorum reads only the attestors its consumer names. Their events carry
+  different labels from the admin's, so an indexer of `("attest", asset)` is not
+  fed a stranger's claim. Held by
+  `attest_as_lets_any_address_write_only_its_own_entry`,
+  `revoke_as_lets_an_attestor_withdraw_only_its_own_entry` and
+  `attest_as_is_invisible_to_the_single_attestor_reads`.
 - There is no import entrypoint, so an attestation cannot be copied in from
   elsewhere, and `evidence_hash` is stored rather than verified against a
   caller-supplied value.

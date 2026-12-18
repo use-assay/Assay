@@ -62,7 +62,13 @@ func deescalation(t Transition) *Deescalation {
 	if t.State != Valid || t.SeverityAfter >= t.SeverityBefore {
 		return nil
 	}
-	sources := withdrawnEscalationSources(t.From.Evidence, t.To.Evidence)
+	var sources []string
+	// A dropped check takes its evidence with it, which looks exactly like a
+	// withdrawn listing. Sources are named only when one instrument read both
+	// sides.
+	if t.Attribution != AttributionScanner {
+		sources = withdrawnEscalationSources(t.From.Evidence, t.To.Evidence)
+	}
 	d := &Deescalation{
 		From:        t.SeverityBefore,
 		To:          t.SeverityAfter,
@@ -70,6 +76,12 @@ func deescalation(t Transition) *Deescalation {
 		Sources:     sources,
 	}
 	switch {
+	case t.Attribution == AttributionScanner:
+		d.Reason = "Final severity fell from " + t.SeverityBefore.String() +
+			" to " + t.SeverityAfter.String() + " between observations taken " +
+			"by different scanner builds or check sets, so the fall may come " +
+			"from the scanner rather than the asset. No source is named, and it " +
+			"must not be read as a retraction or as a power given up."
 	case len(sources) > 0:
 		d.Reason = "Final severity fell from " + t.SeverityBefore.String() +
 			" to " + t.SeverityAfter.String() + " because " +

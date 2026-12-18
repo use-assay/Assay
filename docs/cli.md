@@ -371,8 +371,12 @@ and evidence-only changes. It runs the same detectors the history API uses, so
 
 Both documents must carry the same `schema_version` and describe the same
 asset. An undetermined side is reported as undetermined, not as "no change";
-[transitions.md](transitions.md) defines each state. The command validates the
-saved files but does not re-derive either verdict.
+[transitions.md](transitions.md) defines each state. Reports from different
+networks are not compared, and that is reported as unknown too. If the check sets
+differ, a `scanner:` line says so and severity movement is attributed to the
+scanner. A saved report does not name the build that wrote it, so two reports
+from different scanner versions with the same checks are not told apart. The
+command validates the saved files but does not re-derive either verdict.
 
 ## assay history
 

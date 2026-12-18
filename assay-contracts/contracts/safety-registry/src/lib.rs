@@ -111,8 +111,16 @@ pub const POLICY_MASK_FREEZE_INCLUSIVE: u32 = MECH_AUTH_REVOCABLE | MECH_CLAWBAC
 /// exhaustive under version 3 no longer compiles, and a consumer decoding the
 /// enum must learn the new case. Version 5 adds `evidence_hash` and
 /// `preimage_version` to the published [`Attested`] event so it reconstructs
-/// the complete stored attestation.
-pub const INTERFACE_VERSION: u32 = 5;
+/// the complete stored attestation. Version 6 adds
+/// [`SafetyRegistry::attest_as`] and [`SafetyRegistry::revoke_as`], the
+/// self-authorised writes behind [`SafetyRegistry::quorum`], with the
+/// [`AttestedBy`] and [`RevokedBy`] events; [`SafetyRegistry::get_attestation`]
+/// now returns the more recent of the admin's two possible entries.
+pub const INTERFACE_VERSION: u32 = 6;
+
+/// The preimage encoding recorded with every write: v4, which binds the
+/// scanner identity.
+const PREIMAGE_VERSION: u32 = 4;
 
 /// Event emitted on every successful `attest` write. Rejected attestations
 /// publish nothing, so observers never see writes that did not happen.
@@ -150,6 +158,50 @@ pub struct Attested {
 #[contractevent(topics = ["revoke"])]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Revoked {
+    /// The asset whose attestation was withdrawn.
+    #[topic]
+    pub asset: Address,
+    /// Ledger timestamp of the revocation.
+    pub revoked_at: u64,
+}
+
+/// Event emitted on every successful [`SafetyRegistry::attest_as`].
+///
+/// Topics: `("attest_as", attestor, asset)`. The leading symbol is deliberately
+/// not `attest`: anyone may publish this event under their own address, so an
+/// indexer following the admin's `("attest", asset)` stream must not be able to
+/// pick one up, or read the attestor in the position where it expects an asset.
+/// The data map is the same as [`Attested`]'s.
+#[contractevent(topics = ["attest_as"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestedBy {
+    /// The address that authorised the write.
+    #[topic]
+    pub attestor: Address,
+    /// The attested asset, identified by its Stellar Asset Contract address.
+    #[topic]
+    pub asset: Address,
+    /// Capability severity written for the asset.
+    pub severity: u32,
+    /// Mechanic bitset written for the asset.
+    pub flags: u32,
+    /// SHA-256 over the canonical evidence bundle.
+    pub evidence_hash: BytesN<32>,
+    /// Ledger timestamp of the write.
+    pub attested_at: u64,
+    /// Preimage encoding version used to produce `evidence_hash`.
+    pub preimage_version: u32,
+}
+
+/// Event emitted on every successful [`SafetyRegistry::revoke_as`].
+///
+/// Topics: `("revoke_as", attestor, asset)`, mirroring [`AttestedBy`].
+#[contractevent(topics = ["revoke_as"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RevokedBy {
+    /// The attestor that withdrew its own attestation.
+    #[topic]
+    pub attestor: Address,
     /// The asset whose attestation was withdrawn.
     #[topic]
     pub asset: Address,
@@ -372,13 +424,13 @@ fn extend_attestation(env: &Env, key: &DataKey) {
     env.storage().persistent().extend_ttl(key, max, max);
 }
 
-/// The write-time validation shared by [`SafetyRegistry::attest`] and
-/// [`SafetyRegistry::attest_many`].
+/// The write-time validation shared by [`SafetyRegistry::attest`],
+/// [`SafetyRegistry::attest_many`] and [`SafetyRegistry::attest_as`].
 ///
-/// It is one function rather than two copies on purpose: the batch path must
-/// not be able to accept anything the single path refuses, and the only way to
-/// be sure of that is for both to call the same code. A reviewer can see the
-/// invariant is not bypassable by reading this function's two call sites.
+/// It is one function rather than copies on purpose: no write path may accept
+/// anything another refuses, and the only way to be sure of that is for all of
+/// them to call the same code. A reviewer can see the invariant is not
+/// bypassable by reading this function's call sites.
 fn validate_attestation(
     env: &Env,
     asset: &Address,
@@ -510,6 +562,14 @@ fn write_attestation(
 /// third of the event budget unused. The cap is intentionally lower than the
 /// reduced batch bound required by the expanded event payload.
 pub const MAX_BATCH_SIZE: u32 = 30;
+
+/// Reads the admin, or [`Error::NotInitialized`] before `init`.
+fn require_admin(env: &Env) -> Result<Address, Error> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .ok_or(Error::NotInitialized)
+}
 
 #[contract]
 pub struct SafetyRegistry;
@@ -679,7 +739,7 @@ impl SafetyRegistry {
 
         validate_attestation(&env, &asset, &admin, severity, flags)?;
 
-        let preimage_version = 4; // v4 encoding with scanner identity
+        let preimage_version = PREIMAGE_VERSION;
 
         write_attestation(
             &env,
@@ -780,7 +840,7 @@ impl SafetyRegistry {
         // Phase two: write. One ledger timestamp for the whole batch, read once
         // so every element agrees on it.
         let attested_at = env.ledger().timestamp();
-        let preimage_version = 4; // v4 encoding with scanner identity
+        let preimage_version = PREIMAGE_VERSION;
         for a in attestations.iter() {
             write_attestation(
                 &env,
@@ -886,6 +946,100 @@ impl SafetyRegistry {
             .publish(&env);
         }
         extend_instance(&env);
+        Ok(())
+    }
+
+    /// Writes `attestor`'s own attestation for `asset`, the entry
+    /// [`Self::get_attestation`], [`Self::quorum`] and [`Self::is_safe_quorum`]
+    /// read.
+    ///
+    /// Any address may call this, and only for itself: the entry is keyed by
+    /// `attestor` and `attestor.require_auth()` must pass. Nothing here grants
+    /// trust. The write is invisible to [`Self::get_safety`] and
+    /// [`Self::is_safe`], and counts towards a quorum only for a consumer that
+    /// names `attestor`. The writer pays the entry's rent.
+    ///
+    /// Validation is exactly [`Self::attest`]'s, including the rule that the
+    /// asset is not the admin's address, plus the same rule for the writer: an
+    /// attestor is never the subject of its own attestation. Both return
+    /// [`Error::InvalidAsset`].
+    ///
+    /// Emits an [`AttestedBy`] event.
+    pub fn attest_as(
+        env: Env,
+        attestor: Address,
+        asset: Address,
+        severity: u32,
+        flags: u32,
+        evidence_hash: BytesN<32>,
+    ) -> Result<(), Error> {
+        let admin = require_admin(&env)?;
+        attestor.require_auth();
+
+        if asset == attestor {
+            return Err(Error::InvalidAsset);
+        }
+        validate_attestation(&env, &asset, &admin, severity, flags)?;
+
+        let attested_at = env.ledger().timestamp();
+        let key = DataKey::Attestation(attestor.clone(), asset.clone());
+        env.storage().persistent().set(
+            &key,
+            &Safety {
+                severity,
+                flags,
+                evidence_hash: evidence_hash.clone(),
+                attested_at,
+                preimage_version: PREIMAGE_VERSION,
+            },
+        );
+        extend_attestation(&env, &key);
+        extend_instance(&env);
+
+        // Published after the write, for the same reason as in `attest`.
+        AttestedBy {
+            attestor,
+            asset,
+            severity,
+            flags,
+            evidence_hash,
+            attested_at,
+            preimage_version: PREIMAGE_VERSION,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Withdraws `attestor`'s own attestation for `asset`, after which the
+    /// attestor counts as not responding.
+    ///
+    /// Requires `attestor`'s authorization; no one, the admin included, can
+    /// withdraw another attestor's entry. Returns [`Error::NotAttested`] and
+    /// changes nothing when the attestor has no entry of its own.
+    ///
+    /// This removes only what [`Self::attest_as`] wrote. An admin that has also
+    /// used [`Self::attest`] still answers through that entry until it calls
+    /// [`Self::revoke`], and the reverse.
+    ///
+    /// Emits a [`RevokedBy`] event.
+    pub fn revoke_as(env: Env, attestor: Address, asset: Address) -> Result<(), Error> {
+        require_admin(&env)?;
+        attestor.require_auth();
+
+        let key = DataKey::Attestation(attestor.clone(), asset.clone());
+        if !env.storage().persistent().has(&key) {
+            return Err(Error::NotAttested);
+        }
+        env.storage().persistent().remove(&key);
+        extend_instance(&env);
+
+        // Published after the removal, for the same reason as in `attest`.
+        RevokedBy {
+            attestor,
+            asset,
+            revoked_at: env.ledger().timestamp(),
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -1028,20 +1182,32 @@ impl SafetyRegistry {
 
     /// Reads the attestation written by a specific `attestor` for `asset`.
     ///
-    /// Checks multi-attestor storage `Attestation(attestor, asset)`. If not present
-    /// and `attestor` is the contract admin, falls back to legacy `Safety(asset)`
-    /// storage to support the migration path.
+    /// Reads `Attestation(attestor, asset)`, written by [`Self::attest_as`].
+    /// When `attestor` is the contract admin, the `Safety(asset)` entry written
+    /// by [`Self::attest`] counts as its attestation too, which supports the
+    /// migration path.
+    ///
+    /// If the admin has both, the more recent one is its current claim: were
+    /// one store always preferred, an old `clear` there would hide a later
+    /// `high` in the other. Two written in the same ledger cannot be ordered,
+    /// so the higher severity is returned, and `attest_as`'s entry if those are
+    /// equal.
     pub fn get_attestation(env: Env, attestor: Address, asset: Address) -> Option<Safety> {
         let key = DataKey::Attestation(attestor.clone(), asset.clone());
-        if let Some(safety) = env.storage().persistent().get(&key) {
-            return Some(safety);
+        let own: Option<Safety> = env.storage().persistent().get(&key);
+        if Self::admin(env.clone()) != Some(attestor) {
+            return own;
         }
-        if let Some(admin) = Self::admin(env.clone()) {
-            if admin == attestor {
-                return Self::get_safety(env, asset);
+        match (own, Self::get_safety(env, asset)) {
+            (Some(own), Some(legacy)) => {
+                if (legacy.attested_at, legacy.severity) > (own.attested_at, own.severity) {
+                    Some(legacy)
+                } else {
+                    Some(own)
+                }
             }
+            (own, legacy) => own.or(legacy),
         }
-        None
     }
 
     /// The one place that decides who counts as responding in a quorum read.

@@ -1,0 +1,53 @@
+name: TypeScript example
+
+# Builds and tests examples/typescript-frontend (#604). docs/integrating.md
+# sends dApp developers to it, and it mirrors the registry's Safety layout, so
+# it can be broken from either side: by its own dependencies, or by a contract
+# change. The path filters cover both. It is a separate workflow because path
+# filters apply to a whole workflow and ci.yml has to run on every PR.
+on:
+  push:
+    branches: [main]
+    paths:
+      - examples/typescript-frontend/**
+      - assay-contracts/contracts/safety-registry/src/**
+      - docs/contract-interface.md
+      - .github/workflows/typescript-example.yml
+  pull_request:
+    paths:
+      - examples/typescript-frontend/**
+      - assay-contracts/contracts/safety-registry/src/**
+      - docs/contract-interface.md
+      - .github/workflows/typescript-example.yml
+
+permissions:
+  contents: read
+
+jobs:
+  typescript-example:
+    name: TypeScript example
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/typescript-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Node 24 LTS ("Krypton").
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: examples/typescript-frontend/package-lock.json
+
+      - name: install
+        run: npm ci
+
+      - name: build
+        run: npm run build
+
+      # Offline: the suite decodes constructed ScVals and reads the Safety
+      # struct from the checkout.
+      - name: test
+        run: npm test

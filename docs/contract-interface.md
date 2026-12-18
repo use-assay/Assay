@@ -64,7 +64,7 @@ pub const MAX_BATCH_SIZE: u32 = 30;
 
 /// The contract's interface version, bumped on every ABI change. See
 /// "Interface versioning" below for the bump rule.
-pub const INTERFACE_VERSION: u32 = 5;
+pub const INTERFACE_VERSION: u32 = 6;
 
 pub fn get_safety(env: Env, asset: Address) -> Option<Safety>;
 pub fn version(env: Env) -> u32;
@@ -75,6 +75,9 @@ pub fn attest(env: Env, asset: Address, severity: u32, flags: u32, evidence_hash
 pub fn attest_many(env: Env, attestations: Vec<Attestation>) -> Result<(), Error>;
 pub fn revoke(env: Env, asset: Address) -> Result<(), Error>;
 pub fn revoke_many(env: Env, assets: Vec<Address>) -> Result<(), Error>;
+pub fn attest_as(env: Env, attestor: Address, asset: Address, severity: u32, flags: u32, evidence_hash: BytesN<32>) -> Result<(), Error>;
+pub fn revoke_as(env: Env, attestor: Address, asset: Address) -> Result<(), Error>;
+pub fn get_attestation(env: Env, attestor: Address, asset: Address) -> Option<Safety>;
 pub fn init(env: Env, admin: Address) -> Result<(), Error>;
 pub fn transfer_admin(env: Env, new_admin: Address) -> Result<(), Error>;
 pub fn accept_admin(env: Env) -> Result<(), Error>;
@@ -92,7 +95,7 @@ struct is a supported argument type in soroban-sdk 27.
 ## Interface versioning
 
 `version()` is a read-only entrypoint that returns the contract's interface
-version (`INTERFACE_VERSION`), currently `5`. A consumer or a drift script can
+version (`INTERFACE_VERSION`), currently `6`. A consumer or a drift script can
 call it to ask "what is this contract?" instead of inferring the interface from
 a wasm hash.
 
@@ -122,6 +125,7 @@ names a version with no row.
 | 3 | Adds `preimage_version: u32` to the stored `Safety`, written by `attest` and `attest_many`, so a verifier can tell which encoding produced `evidence_hash`. |
 | 4 | Adds `Quorum::InvalidArguments`, so a malformed `quorum` call is no longer reported as `Quorum::Unavailable`. |
 | 5 | Expands the `Attested` event to carry every stored `Safety` field other than the asset topic. |
+| 6 | Adds `attest_as` and `revoke_as`, the self-authorised multi-attestor writes, with the `attest_as` and `revoke_as` events. `get_attestation` returns the more recent of the admin's two possible entries. |
 
 The constant is an ABI value and is parsed by the Go ABI drift test, so it
 cannot drift from the deployed interface without a red build.
@@ -129,13 +133,13 @@ cannot drift from the deployed interface without a red build.
 | Error | Code | Returned by |
 | --- | --- | --- |
 | `AlreadyInitialized` | 1 | `init` on an initialized contract |
-| `NotInitialized` | 2 | `attest`, `attest_many`, `revoke`, `transfer_admin`, `cancel_admin_transfer` before `init` |
-| `InvalidSeverity` | 3 | `attest`, `attest_many` with severity above 4 |
-| `InconsistentAttestation` | 4 | `attest`, `attest_many` with the clawback bit below `SEVERITY_HIGH` |
-| `NotAttested` | 5 | `revoke` for an asset with no attestation |
+| `NotInitialized` | 2 | `attest`, `attest_many`, `attest_as`, `revoke`, `revoke_as`, `transfer_admin`, `cancel_admin_transfer` before `init` |
+| `InvalidSeverity` | 3 | `attest`, `attest_many`, `attest_as` with severity above 4 |
+| `InconsistentAttestation` | 4 | `attest`, `attest_many`, `attest_as` with the clawback bit below `SEVERITY_HIGH` |
+| `NotAttested` | 5 | `revoke` for an asset with no attestation, `revoke_as` for one the caller has not attested with `attest_as` |
 | `NoPendingAdmin` | 6 | `accept_admin` or `cancel_admin_transfer` with no pending transfer |
 | `BatchTooLarge` | 7 | `attest_many` with more than `MAX_BATCH_SIZE` elements |
-| `InvalidAsset` | 8 | `attest`, `attest_many` with the registry's own address, the admin's address, or a non-contract address |
+| `InvalidAsset` | 8 | `attest`, `attest_many`, `attest_as` with the registry's own address, the admin's address, or a non-contract address; `attest_as` with the attestor's own address |
 
 ### `attest_many`: many attestations in one transaction
 
@@ -333,10 +337,41 @@ that is a new feature with its own ABI. It is not implied by this one.
 - **Empty batches:** an empty batch succeeds immediately and writes nothing (honest all-or-nothing over zero elements).
 - **TTL:** a non-empty batch extends the contract instance TTL to the network maximum.
 
+### `attest_as` and `revoke_as`: attesting under your own address
+
+`attest_as(attestor, asset, severity, flags, evidence_hash)` writes the
+attestation that `get_attestation(attestor, asset)`, `quorum` and
+`is_safe_quorum` read. `revoke_as(attestor, asset)` withdraws it.
+
+**Any address may call them, and only for itself.** The entry is keyed by
+`attestor`, and `attestor.require_auth()` must pass, so nobody can write or
+withdraw another attestor's entry. That includes the admin.
+
+**Being able to write is not being trusted.** An entry written here is invisible
+to `get_safety`, `is_safe` and `is_safe_masked`, which read only the admin's
+`attest` entry. It counts in a quorum only when the consumer names that attestor
+([multi-attestor.md](multi-attestor.md)).
+
+- **Validation is `attest`'s**, through the same function: `InvalidSeverity`,
+  `InconsistentAttestation` and `InvalidAsset` mean the same here. One rule is
+  added: an attestor cannot name its own address as the asset.
+- **Rejected calls** change nothing and publish nothing.
+- **`revoke_as` removes only what `attest_as` wrote**, and returns `NotAttested`
+  when there is no such entry.
+- **The writer pays the rent.** `attest_as` extends its entry to the network
+  maximum, as `attest` does.
+
+The admin can hold two entries for one asset: one from `attest` and one from
+`attest_as`. `get_attestation` returns the more recent, because that is the
+admin's current claim; always preferring one store would let an old `clear` hide
+a later `high`. Two written in the same ledger cannot be ordered, so the higher
+severity is returned. To withdraw completely, an admin that used both must call
+both `revoke` and `revoke_as`.
+
 #### Migration
 
-The deployed registry (`CBK4FBIH…`) has no upgrade entrypoint, so `revoke` and
-the TTL handling cannot be added to it in place. Using them needs a **new
+The deployed registry (`CBK4FBIH…`) has no upgrade entrypoint, so `revoke`,
+`attest_as`, `revoke_as` and the TTL handling cannot be added to it in place. Using them needs a **new
 deployment**: a new contract ID, `init`, re-attesting the assets from live
 scans, and redeploying the example gate against the new address. The steps are
 in [deployment.md](deployment.md#migrating-to-a-registry-with-revoke).
@@ -429,26 +464,35 @@ happen.
 | --- | --- | --- |
 | `symbol_short!("attest")` | asset `Address` | `Map<Symbol, Val>` with keys `severity: u32`, `flags: u32`, `evidence_hash: BytesN<32>`, `attested_at: u64`, `preimage_version: u32` |
 | `symbol_short!("revoke")` | asset `Address` | `Map<Symbol, Val>` with key `revoked_at: u64` |
+| `Symbol::new(env, "attest_as")` | attestor `Address`; topic 2 is the asset `Address` | the same map as `attest` |
+| `Symbol::new(env, "revoke_as")` | attestor `Address`; topic 2 is the asset `Address` | the same map as `revoke` |
 | `Symbol::new(env, "cancel_admin")` | pending admin `Address` | `Map<Symbol, Val>` with key `cancelled_at: u64` |
 
 `attest_many` publishes one such `attest` event per element, in batch order,
 with no batch-specific event or decoding path. A rejected batch publishes
 nothing at all.
 
+A successful `attest_as` or `revoke_as` publishes its own row, with the attestor
+as topic 1 and the asset as topic 2. **The label differs from `attest` on
+purpose.** Anyone can publish an `attest_as` event under their own address, so an
+indexer following the admin's `("attest", asset)` stream must not receive one.
+Filter by attestor before giving an `attest_as` event any weight.
+
 A successful `revoke` publishes the second row. A failed revoke (`NotAttested`,
 unauthorized) publishes nothing. The `revoke` event uses the same topic layout
 as `attest`, so an indexer subscribed by asset sees both the write and its
 withdrawal.
 
-A successful `cancel_admin_transfer` publishes the third row. A rejected cancel
+A successful `cancel_admin_transfer` publishes the `cancel_admin` row. A rejected cancel
 (`NoPendingAdmin`, unauthorized) publishes nothing. The pending address is a
 topic so an indexer can filter for the withdrawn proposal without decoding the
 data map.
 
-Exactly one attestation event type exists: `Attested`. Its payload contains
+Two attestation event types exist: `Attested` for the admin's writes and
+`AttestedBy` for `attest_as`. The payload of each contains
 every non-topic field of the stored `Safety`, so an indexer can reconstruct the
-latest value from a successful event without polling storage. The event is
-defined with `#[contractevent]`, alongside `Revoked` and
+latest value from a successful event without polling storage. They are
+defined with `#[contractevent]`, alongside `Revoked`, `RevokedBy` and
 `AdminTransferCancelled`,
 in the contract (see `assay-contracts/contracts/safety-registry/src/lib.rs`),
 so the schema is discoverable from the contract spec rather than only from
@@ -456,7 +500,7 @@ this document.
 
 The asset address is a topic rather than a data-map field so an indexer can
 subscribe by asset without decoding every event body. The topic count is two,
-well within the SDK's four-topic limit, and `Symbol` is the required
+or three for `attest_as` and `revoke_as`, within the SDK's four-topic limit, and `Symbol` is the required
 topic-0 shape for a filterable label.
 
 ### Event budget impact
@@ -1065,16 +1109,17 @@ input's `retrieved_at` never appears in the expected preimage.
 
 ## Not done yet
 
-- **Single admin.** One key can write or revoke any attestation. A production
-  deployment wants multisig or a threshold of independent attesters. The
-  options are compared, with a recommendation, in
+- **Single admin for `is_safe`.** One key can write or revoke anything
+  `get_safety` and `is_safe` read. `is_safe_quorum` over attestations written
+  with `attest_as` removes that single key, but no independent attestors are
+  online and the live registry predates the entrypoints. See
   [multi-attestor.md](multi-attestor.md).
 - **No re-attestation schedule.** Nothing refreshes an attestation when an
   issuer's flags change. Freshness is entirely the caller's policy via
   `attested_at` and `max_age_secs`.
-- **TTL is extended on write only.** `init`, `attest`, `attest_many` and
-  `revoke` extend the contract instance and code to the network maximum, and the
-  two write paths extend the attestation entries they write. Reads extend nothing. An attestation nobody re-attests
+- **TTL is extended on write only.** `init`, `attest`, `attest_many`, `attest_as`,
+  `revoke` and `revoke_as` extend the contract instance and code to the network maximum, and the
+  three write paths extend the attestation entries they write. Reads extend nothing. An attestation nobody re-attests
   is archived after roughly 180 days on current testnet parameters. It is then
   restored on the next access at the reader's expense, not lost. See
   [deployment.md](deployment.md#entry-lifetime). The live testnet deployment

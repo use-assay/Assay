@@ -16,7 +16,7 @@ is tracked separately. Status below distinguishes "in the repository" from
 
 | # | Condition | Status | Tracking issue |
 | --- | --- | --- | --- |
-| 1 | **Threshold attestation** — more than one attestor must agree before an admission, so one compromised key cannot write any verdict | Source only: quorum reads exist, but no entrypoint writes multi-attestor records and the live registry is single-admin | [#88](https://github.com/use-assay/Assay/issues/88) |
+| 1 | **Threshold attestation** — more than one attestor must agree before an admission, so one compromised key cannot write any verdict | Source only: `attest_as` writes per-attestor records and the quorum reads aggregate them, but no independent attestors are online and the live registry predates both | [#88](https://github.com/use-assay/Assay/issues/88) |
 | 2 | **Live revoke** — a wrong attestation can be withdrawn and indexers see the withdrawal, not only an overwrite | Source only: `revoke` is implemented and tested, but the live registry predates it and cannot be upgraded | [#86](https://github.com/use-assay/Assay/issues/86) |
 | 3 | **Rotation** — the attester/admin key can be handed over without redeploying and re-attesting the corpus | Source only: two-step `transfer_admin`/`accept_admin` is implemented and tested; the live registry predates it | [#89](https://github.com/use-assay/Assay/issues/89) |
 | 4 | **Re-attestation automation** — attestations stay inside a known freshness window without a human | Done: runbook and scheduler semantics are documented and the freshness window is measured | [#145](https://github.com/use-assay/Assay/issues/145) |

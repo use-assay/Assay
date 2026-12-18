@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -42,6 +43,11 @@ type diffResult struct {
 	Severity       temporal.SeverityMovement       `json:"severity"`
 	Accountability temporal.AccountabilityMovement `json:"accountability"`
 	Evidence       temporal.EvidenceResult         `json:"evidence"`
+	// ScannerChanged reports that the two reports were not produced by the same
+	// check set, so a movement may come from the scanner. A saved report does
+	// not name the build that wrote it, so a rule change between two builds with
+	// the same checks is not detected here.
+	ScannerChanged bool `json:"scanner_changed"`
 
 	// Changed is true only when the comparison was valid and at least one
 	// reported axis moved. An unknown or missing comparison is not "unchanged":
@@ -69,6 +75,8 @@ type diffSide struct {
 	Mechanics          []string                 `json:"mechanics"`
 	Undetermined       bool                     `json:"undetermined"`
 	UndeterminedChecks []string                 `json:"undetermined_checks,omitempty"`
+	Network            horizon.Network          `json:"network,omitempty"`
+	CheckSet           []string                 `json:"checks,omitempty"`
 }
 
 // runDiff decodes both reports, validates their schema versions, and prints the
@@ -162,6 +170,7 @@ func diffReports(fromPath, toPath string, fromRep, toRep *mechanics.Report) (*di
 		Severity:       temporal.SeverityTransition(from, to),
 		Accountability: temporal.AccountabilityTransition(from, to),
 		Evidence:       temporal.EvidenceTransition(from, to),
+		ScannerChanged: t.ScannerChanged,
 	}
 
 	if t.State == temporal.Valid {
@@ -175,7 +184,9 @@ func diffReports(fromPath, toPath string, fromRep, toRep *mechanics.Report) (*di
 	return res, nil
 }
 
-// observationFromSavedReport rebuilds the bitset a document omits.
+// observationFromSavedReport rebuilds the bitset a document omits. Scanner is
+// left empty: the report does not say which build wrote it, and it was not
+// necessarily this one.
 func observationFromSavedReport(rep *mechanics.Report) (temporal.Observation, error) {
 	m, err := mechanics.ParseMechanicNames(rep.MechanicNames)
 	if err != nil {
@@ -191,6 +202,8 @@ func observationFromSavedReport(rep *mechanics.Report) (temporal.Observation, er
 		Undetermined:       rep.Undetermined,
 		UndeterminedChecks: append([]string(nil), rep.UndeterminedChecks...),
 		Evidence:           append([]mechanics.Evidence(nil), rep.Evidence...),
+		Network:            rep.Network,
+		CheckSet:           append([]string(nil), rep.CheckSet...),
 	}, nil
 }
 
@@ -203,6 +216,8 @@ func sideOfObservation(o temporal.Observation) diffSide {
 		Mechanics:          o.Mechanics.Names(),
 		Undetermined:       o.Undetermined,
 		UndeterminedChecks: append([]string(nil), o.UndeterminedChecks...),
+		Network:            o.Network,
+		CheckSet:           append([]string(nil), o.CheckSet...),
 	}
 }
 
@@ -215,6 +230,10 @@ func printDiff(w io.Writer, r *diffResult) {
 	_, _ = fmt.Fprintf(w, "from:  %s\n", sideLine(r.FromObservation))
 	_, _ = fmt.Fprintf(w, "to:    %s\n", sideLine(r.ToObservation))
 
+	if r.ScannerChanged {
+		_, _ = fmt.Fprintf(w, "scanner: check set changed ([%s] -> [%s]); a movement below may come from the scanner, not the asset\n",
+			strings.Join(r.FromObservation.CheckSet, ", "), strings.Join(r.ToObservation.CheckSet, ", "))
+	}
 	printCapability(w, "added", r.Capability.Added)
 	printCapability(w, "removed", r.Capability.Removed)
 

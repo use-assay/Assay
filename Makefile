@@ -19,7 +19,7 @@ SOURCE ?= assay-attester
 CONTRACT_ID ?= CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73
 STELLAR_CLI_VERSION := 27.1.0
 
-.PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
+.PHONY: help doctor all build build-release test soak test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
 	offline-test e2e-standalone \
 	contract-test contract-lint contract-build wasm-size \
 	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate \
@@ -59,6 +59,12 @@ build-release: ## Build the scanner reproducibly (trimpath, no VCS stamp, CGO of
 
 test: ## Run the Go tests with -race and -shuffle=on
 	go test -race -shuffle=on $(PKG)
+
+# soak runs the API under mixed load and fails if it leaks (#618). Behind a
+# build tag, so `test` does not include it. See docs/serving.md.
+SOAK_DURATION ?= 60s
+soak: ## Run the API soak test (SOAK_DURATION=60s)
+	go test -tags soak ./internal/api/ -run Soak -v -timeout 0 -soak.duration=$(SOAK_DURATION)
 
 # test-notify exercises scripts/notify-scheduled-failure.sh against a stubbed
 # gh, covering open/update/comment/close and the "exactly one issue" rule. CI

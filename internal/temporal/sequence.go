@@ -2,6 +2,8 @@ package temporal
 
 import (
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/use-assay/assay/internal/mechanics"
 )
@@ -45,12 +47,14 @@ func All(observations []Observation) []Transition {
 // the exposure window instead of a clean final state.
 type Summary struct {
 	Asset mechanics.Asset `json:"asset"`
-	// State is Valid when every observation is complete, Unknown when at least
-	// one is undetermined, and Missing when there are no observations.
+	// State is Valid when every observation is complete and all record the same
+	// network, Unknown when one is undetermined or the networks differ, and
+	// Missing when there are no observations.
 	State State `json:"state"`
 	// Reason explains a non-Valid state in plain language.
 	Reason string `json:"reason,omitempty"`
-	// Count is the number of observations summarised.
+	// Count is the number of observations summarised. Observations from a
+	// network other than the latest one's are not among them.
 	Count int `json:"count"`
 
 	// Held is every capability bit present in at least one observation. A bit
@@ -75,9 +79,14 @@ type Summary struct {
 // Only capability bits are summarised (see CapabilityMask): reported-only
 // signals and trustline bits are not powers the issuer holds over a balance.
 // The observations need not be ordered; Latest is the newest by time.
+//
+// The summary describes the network of the most recent observation. A power held
+// on another network is not one this issuer held here, so those observations are
+// left out and Reason says so. An observation that records no network is kept,
+// since dropping it could hide a power that was held, but the summary is then
+// Unknown.
 func Summarize(observations []Observation) Summary {
 	s := Summary{
-		Count:          len(observations),
 		HeldNames:      []string{},
 		LatestNames:    []string{},
 		WithdrawnNames: []string{},
@@ -95,7 +104,17 @@ func Summarize(observations []Observation) Summary {
 	s.State = Valid
 
 	var partial []Observation
+	var reasons []string
+	excluded, unrecorded := 0, 0
 	for _, o := range ordered {
+		if o.Network != last.Network {
+			if o.Network != "" && last.Network != "" {
+				excluded++
+				continue
+			}
+			unrecorded++
+		}
+		s.Count++
 		s.Held |= o.Mechanics & CapabilityMask
 		if o.Undetermined {
 			partial = append(partial, o)
@@ -122,11 +141,24 @@ func Summarize(observations []Observation) Summary {
 		if len(checks) > 0 {
 			named = joinChecks(checks)
 		}
+		reasons = append(reasons, "one or more observations are undetermined ("+named+
+			" did not complete), so a capability absent from them may only be "+
+			"unread. The bits named as held were read and are reported; the "+
+			"set may be incomplete.")
+	}
+	if excluded > 0 {
+		reasons = append(reasons, strconv.Itoa(excluded)+" of "+strconv.Itoa(len(ordered))+
+			" observations are from a different network than the most recent one ("+
+			string(last.Network)+") and are left out: they describe a different asset.")
+	}
+	if unrecorded > 0 {
+		reasons = append(reasons, "some observations record which network they were "+
+			"read from and others do not, so they cannot be shown to describe the "+
+			"same asset.")
+	}
+	if len(reasons) > 0 {
 		s.State = Unknown
-		s.Reason = "one or more observations are undetermined (" + named +
-			" did not complete), so a capability absent from them may only be " +
-			"unread. The bits named as held were read and are reported; the " +
-			"set may be incomplete."
+		s.Reason = strings.Join(reasons, " ")
 	}
 	return s
 }

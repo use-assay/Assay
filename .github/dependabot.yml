@@ -2,7 +2,8 @@
 
 # Decision (issue #132, recorded 2026-09-28): enable Dependabot for the four
 # ecosystems this repository actually uses -- Go modules, Cargo (the Soroban
-# contract), GitHub Actions, and Docker -- on a weekly cadence.
+# contract), GitHub Actions, and Docker -- on a weekly cadence. npm, for the TypeScript
+# example, was added by #604.
 #
 # The Dockerfile pins the Go toolchain image (golang:<go.mod version>-bookworm), so the
 # docker ecosystem is watched at the repository root as well. A Go release in
@@ -26,6 +27,11 @@
 # unattended. Unattended automated merging of dependency changes is
 # explicitly rejected by this decision.
 #
+# npm is the exception: nothing Assay ships or deploys is built from
+# examples/typescript-frontend, so the gate does not own its package files. Its
+# updates are grouped into one PR a week, and the TypeScript example workflow
+# builds and tests each one.
+#
 # Action pinning strategy: a tag is mutable upstream, so every workflow step
 # is pinned to a full commit SHA with the version in a comment (#132, made
 # complete and enforced in CI by #602 via scripts/check-action-pins.sh).
@@ -47,6 +53,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  - package-ecosystem: npm
+    directory: /examples/typescript-frontend
+    schedule:
+      interval: weekly
+    groups:
+      typescript-example:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /

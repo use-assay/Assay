@@ -25,6 +25,11 @@ export interface Safety {
   flags: number;
   evidence_hash: string;
   attested_at: bigint;
+  /**
+   * Which encoding produced evidence_hash. Null when the registry predates the
+   * field, as the live testnet deployment does.
+   */
+  preimage_version: number | null;
 }
 
 export interface RegistryReaderOptions {
@@ -120,6 +125,9 @@ export class RegistryReader {
 /**
  * Parses an ScVal representing Option<Safety>.
  * Returns null if the ScVal represents None (scvVoid), or the decoded Safety record.
+ *
+ * Throws when a field every registry version writes is missing. Defaulting it
+ * would fail open: severity 0 is "clear", the safest value there is.
  */
 export function parseSafetyOption(val: xdr.ScVal): Safety | null {
   if (val.type === 'scvVoid') {
@@ -129,6 +137,12 @@ export function parseSafetyOption(val: xdr.ScVal): Safety | null {
   const native = scValToNative(val);
   if (!native || typeof native !== 'object') {
     return null;
+  }
+
+  for (const field of ['severity', 'flags', 'evidence_hash', 'attested_at']) {
+    if (native[field] === undefined) {
+      throw new Error(`Safety record has no ${field}; the registry ABI may have changed`);
+    }
   }
 
   let evidenceHash = '';
@@ -141,9 +155,11 @@ export function parseSafetyOption(val: xdr.ScVal): Safety | null {
   }
 
   return {
-    severity: Number(native.severity ?? 0),
-    flags: Number(native.flags ?? 0),
+    severity: Number(native.severity),
+    flags: Number(native.flags),
     evidence_hash: evidenceHash,
-    attested_at: BigInt(native.attested_at ?? 0),
+    attested_at: BigInt(native.attested_at),
+    preimage_version:
+      native.preimage_version === undefined ? null : Number(native.preimage_version),
   };
 }

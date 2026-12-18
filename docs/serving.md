@@ -289,6 +289,37 @@ Limits are keyed on the client address. Behind a proxy that is the proxy's
 address — every client sharing one bucket — unless `-trusted-proxies` names the
 proxy ([api.md](api.md#reverse-proxies-and-rate-limiting)).
 
+### Soak test
+
+`TestSoak` runs the real handler, with all its middleware, under mixed traffic
+against upstreams that are slow, rate-limited or failing
+([#618](https://github.com/use-assay/Assay/issues/618)). The traffic covers
+scans, exposure pages, history, metrics, readiness, event streams that disconnect
+midway, and a steady stream of clients never seen before. It fails if the process
+keeps growing. It is behind a build tag, so `go test ./...` does not run it:
+
+```sh
+make soak                      # 60 seconds
+make soak SOAK_DURATION=15m
+```
+
+It takes 18 samples, each after traffic pauses and the garbage collector runs,
+and compares the median of the first third with the median of the last third.
+Growth beyond these limits fails:
+
+| Resource | Allowed growth | Why this much |
+| --- | --- | --- |
+| Goroutines | 20 | Samples vary by about 15 as idle upstream connections come and go |
+| Heap in use | 2 MiB | Samples vary by about 0.5 MiB |
+| Open files | 10 | Samples vary by about 10; the medians compared vary far less |
+
+The limits are absolute and do not scale with the duration, so a longer run finds
+a slower leak. `TestSoakDetectsLeaks` adds a leak of each kind on purpose and
+requires each to be caught. The [soak workflow](../.github/workflows/soak.yml)
+runs both every week and on demand, never on pull requests, and reports a failed
+scheduled run through the
+[tracking issue](../CONTRIBUTING.md#failed-scheduled-runs).
+
 ### Reverse proxy
 
 A public instance should sit behind a proxy that terminates TLS, with `assay`

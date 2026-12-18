@@ -1,6 +1,10 @@
 package temporal
 
-import "github.com/use-assay/assay/internal/mechanics"
+import (
+	"slices"
+
+	"github.com/use-assay/assay/internal/mechanics"
+)
 
 // Attribution names which axis moved severity between two observations.
 //
@@ -22,6 +26,12 @@ const (
 	AttributionReputation Attribution = "reputation"
 	// AttributionBoth means both axes moved in the interval.
 	AttributionBoth Attribution = "both"
+	// AttributionScanner means the verdict moved between observations taken by
+	// different scanner builds or check sets. The movement may come from the
+	// instrument rather than the asset, so it is not credited to the issuer or
+	// to a curator. It does not say that neither of them acted: the capability
+	// bits that moved are still reported.
+	AttributionScanner Attribution = "scanner"
 )
 
 // SeverityMovement is how severity moved between two observations, with the
@@ -74,9 +84,20 @@ func SeverityTransition(from, to Observation) SeverityMovement {
 // change in whether that escalation is in force is the reputation axis. This is
 // what keeps a reputation-only move from ever being reported as capability: the
 // capability test reads Base, and Base did not move.
+//
+// Both axes presume one instrument read both sides. When it did not, any
+// movement is AttributionScanner.
 func attribution(from, to Observation) Attribution {
 	capabilityMoved := from.Base != to.Base
 	reputationMoved := (from.Severity != from.Base) != (to.Severity != to.Base)
+
+	if scannerChanged(from, to) {
+		if capabilityMoved || from.Severity != to.Severity ||
+			(from.Mechanics^to.Mechanics)&CapabilityMask != 0 {
+			return AttributionScanner
+		}
+		return AttributionNone
+	}
 
 	switch {
 	case capabilityMoved && reputationMoved:
@@ -88,4 +109,22 @@ func attribution(from, to Observation) Attribution {
 	default:
 		return AttributionNone
 	}
+}
+
+// scannerChanged reports whether two observations were taken by different
+// scanner builds or with different check sets.
+//
+// An identity recorded on one side only counts as a change: the build that did
+// not record it is not the build that did. Recorded on neither side, there is
+// nothing to distinguish them by.
+func scannerChanged(from, to Observation) bool {
+	return from.Scanner != to.Scanner || !sameChecks(from.CheckSet, to.CheckSet)
+}
+
+// sameChecks compares two check sets as sets of IDs, ignoring order.
+func sameChecks(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }

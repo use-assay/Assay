@@ -41,6 +41,8 @@ func reportFromSequence(t *testing.T, seq, obs string) *mechanics.Report {
 		Undetermined:       o.Undetermined,
 		UndeterminedChecks: o.UndeterminedChecks,
 		ScannedAt:          mechanics.CanonicalTime(o.At),
+		Network:            o.Network,
+		CheckSet:           o.CheckSet,
 	}
 }
 
@@ -185,5 +187,37 @@ func TestDiffReadsSavedReportWithUnevaluatedSeverity(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "unevaluated") {
 		t.Errorf("diff output omitted the decoded severity:\n%s", out.String())
+	}
+}
+
+func TestDiffRefusesReportsFromDifferentNetworks(t *testing.T) {
+	dir := t.TempDir()
+	a := reportFromSequence(t, "seq9-cross-network", "obs1.json")
+	b := reportFromSequence(t, "seq9-cross-network", "obs2.json")
+
+	d, out, _, _ := deps(nil, nil)
+	if err := runWith([]string{"diff", writeReport(t, dir, "a.json", a), writeReport(t, dir, "b.json", b)}, d); err != nil {
+		t.Fatalf("diff: %v", err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "different networks") || strings.Contains(got, "auth_clawback_enabled\n") ||
+		strings.Contains(got, "result: changed") {
+		t.Errorf("a cross-network pair was compared:\n%s", got)
+	}
+}
+
+func TestDiffAttributesACheckSetChangeToTheScanner(t *testing.T) {
+	dir := t.TempDir()
+	a := reportFromSequence(t, "seq11-check-set-change", "obs1.json")
+	b := reportFromSequence(t, "seq11-check-set-change", "obs2.json")
+
+	d, out, _, _ := deps(nil, nil)
+	if err := runWith([]string{"diff", writeReport(t, dir, "a.json", a), writeReport(t, dir, "b.json", b)}, d); err != nil {
+		t.Fatalf("diff: %v", err)
+	}
+	for _, want := range []string{"scanner: check set changed", "attribution: scanner"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("diff output missing %q:\n%s", want, out.String())
+		}
 	}
 }
