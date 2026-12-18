@@ -4,7 +4,7 @@
 # ecosystems this repository actually uses -- Go modules, Cargo (the Soroban
 # contract), GitHub Actions, and Docker -- on a weekly cadence.
 #
-# The Dockerfile pins the Go toolchain image (golang:1.26.12-bookworm), so the
+# The Dockerfile pins the Go toolchain image (golang:<go.mod version>-bookworm), so the
 # docker ecosystem is watched at the repository root as well. A Go release in
 # that image is where stdlib fixes arrive; without this entry the toolchain
 # goes stale unnoticed.
