@@ -1,4 +1,4 @@
-﻿# The CLI
+# The CLI
 
 `assay` is one binary with several subcommands. Commands that emit a document
 (`scan`, `attestation`, `history`) print human-readable JSON by default, and
@@ -128,6 +128,9 @@ network (SDF testnet, or `https://mainnet.sorobanrpc.com` on pubnet).
 ### The network (`-network`)
 
 Assay scans pubnet unless told otherwise. To scan testnet:
+
+See [networks.md](networks.md) for how each check behaves on testnet, the
+undetermined rules, the evidence binding and the `ASSAY_NETWORK` caveat.
 
 ```
 ./assay scan -network testnet CODE-ISSUER
