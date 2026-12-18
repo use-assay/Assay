@@ -19,7 +19,7 @@ SOURCE ?= assay-attester
 CONTRACT_ID ?= CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73
 STELLAR_CLI_VERSION := 27.1.0
 
-.PHONY: help doctor all build build-release test test-notify test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
+.PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
 	offline-test e2e-standalone \
 	contract-test contract-lint contract-build wasm-size \
 	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate \
@@ -65,6 +65,13 @@ test: ## Run the Go tests with -race and -shuffle=on
 # runs it alongside the merge-gate tests.
 test-notify: ## Test the scheduled-failure notifier against a stubbed gh
 	bash ./scripts/test-notify-scheduled-failure.sh
+	bash ./scripts/test-notify-startup-failure.sh
+
+# test-changelog exercises scripts/check-changelog.sh against a temporary
+# repository, covering public surface changes with and without a CHANGELOG.md
+# entry and the documented opt-out label.
+test-changelog: ## Test the changelog gate against a temporary repository
+	bash ./scripts/test-check-changelog.sh
 
 # test-reproducibility exercises scripts/reproducibility.sh against a stubbed
 # assay binary and fixture tables, covering the PASS/MISMATCH/ENCODING/

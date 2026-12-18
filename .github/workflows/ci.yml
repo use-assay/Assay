@@ -48,6 +48,11 @@ jobs:
       - name: test scheduled-failure notification
         run: make test-notify
 
+      # The changelog gate runs on pull requests, so its path comparison and
+      # opt-out label are tested offline here against a temporary repository.
+      - name: test changelog gate
+        run: make test-changelog
+
       # The reproducibility script itself is only ever run against live
       # sources, so its version-aware comparison and exit codes are pinned
       # here against a stubbed assay binary before the weekly run uses them.
@@ -100,6 +105,22 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # The matrix is derived from go.mod, not written here: go.mod is the only
+  # place the Go patch version is written. The pin leg is the module's own
+  # major.minor line and the second leg is the next minor release, so raising
+  # the floor in go.mod raises both legs without editing this file.
+  go-versions:
+    name: Go versions
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: derive the matrix from go.mod
+        id: versions
+        run: echo "matrix=$(./scripts/go-version.sh matrix)" >> "$GITHUB_OUTPUT"
+
   # evidence_hash is the project's reproducibility claim: anyone re-scanning an
   # attested asset must derive byte-identical preimage bytes, whatever Go they
   # run. CI's main job tests one pinned version (go.mod); contributors run
@@ -121,11 +142,11 @@ jobs:
   # this leg test a toolchain that cannot even build the module.
   attest-reproducibility:
     name: attest on Go ${{ matrix.go-version }}
+    needs: go-versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        go-version: ["1.26.12", "1.27.x"]
+      matrix: ${{ fromJSON(needs.go-versions.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -354,6 +375,17 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color -shellcheck= -pyflakes=
 
+      # Issue forms are YAML documents GitHub parses before it renders them.
+      # A syntax error silently takes the form out of the new-issue chooser.
+      - name: issue templates are valid YAML
+        run: |
+          python3 - <<'PY'
+          import glob, yaml
+          for f in glob.glob('.github/ISSUE_TEMPLATE/*.yml'):
+              yaml.safe_load(open(f))
+          print('issue templates: YAML ok')
+          PY
+
   # examples/systemd/assay.service is documented in docs/serving.md as passing
   # systemd-analyze verify; this job keeps that claim true. verify checks that
   # ExecStart's binary exists, so the job builds and installs it first.
@@ -529,6 +561,25 @@ jobs:
             echo "::error::Contract tests modified committed snapshots. Review the changed files and commit intentional snapshot updates."
             exit 1
           fi
+
+  # Changelog gate: public surface changes need an entry in CHANGELOG.md unless
+  # the PR carries the documented `skip-changelog` label. Like the merge gate,
+  # the logic lives in a script so its pass/fail cases can be tested offline.
+  changelog:
+    name: Changelog
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: check public surface changes against CHANGELOG.md
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          BASE=$(git merge-base origin/${{ github.base_ref }} ${{ github.event.pull_request.head.sha }})
+          ./scripts/check-changelog.sh "$BASE" ${{ github.event.pull_request.head.sha }}
 
   # Merge gate: catches PRs that touch maintainer-owned safety-critical paths
   # without manual review. A PR touching only docs or tests merges cleanly;

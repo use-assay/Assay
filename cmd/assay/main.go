@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"os/signal"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -119,6 +121,9 @@ func usage(w io.Writer) {
                                   serve the HTTP API and UI
   assay healthcheck [-url URL]
                                   probe a running server's /healthz endpoint
+  assay doctor [-network testnet|pubnet] [-horizon URL] [-rpc URL]
+                [-stellar-expert URL] [-timeout D]
+                                  check the runtime configuration and endpoints
   assay version                   print scanner identity, preimage encodings
                                   and build (VCS, Go) information
 
@@ -214,6 +219,8 @@ func runWith(args []string, d commandDeps) error {
 		return runChecks(args[1:], d)
 	case "serve":
 		return d.serve(args[1:], log)
+	case "doctor":
+		return runDoctor(args[1:], d)
 	case "healthcheck":
 		return runHealthcheck(args[1:])
 	case "version", "-version", "--version":
@@ -238,10 +245,20 @@ func runScan(args []string, d commandDeps) error {
 		"save every upstream response into DIR for later -replay")
 	replayDir := fs.String("replay", "",
 		"serve every upstream response from a recording made with -record")
+	fromPath := fs.String("from", "",
+		"read assets from PATH, one per line (- for stdin); prints NDJSON in input order")
+	parallel := fs.Int("parallel", 2, "with -from, number of concurrent scans (1-8)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if *fromPath != "" {
+		if fs.NArg() != 0 {
+			return usagef("scan: -from cannot be combined with a positional asset")
+		}
+		if *parallel < 1 || *parallel > 8 {
+			return usagef("scan: -parallel must be between 1 and 8")
+		}
+	} else if fs.NArg() != 1 {
 		return usagef("scan takes exactly one asset (CODE-ISSUER or a C… SAC address)")
 	}
 	if *recordDir != "" && *replayDir != "" {
@@ -268,6 +285,10 @@ func runScan(args []string, d commandDeps) error {
 	// A recording is closed even when the scan fails: a failed live scan is
 	// exactly the case worth reproducing, so everything it did fetch is kept.
 	defer finish()
+
+	if *fromPath != "" {
+		return runScanFrom(*fromPath, *parallel, d, scanFn, scanner, assetLists(), cache())
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -298,6 +319,107 @@ func runScan(args []string, d commandDeps) error {
 		return fmt.Errorf("scan: write report: %w", err)
 	}
 	return nil
+}
+
+// scanLineResult is one NDJSON line from scan -from: either a report or a
+// per-asset failure with its classified exit code.
+type scanLineResult struct {
+	Asset    string            `json:"asset"`
+	Report   *mechanics.Report `json:"report,omitempty"`
+	Error    string            `json:"error,omitempty"`
+	ExitCode int               `json:"exit_code,omitempty"`
+}
+
+// runScanFrom scans many assets with bounded concurrency, keeps output in
+// input order and returns a commandExitError carrying the most severe class
+// seen when any line failed. Blank lines and # comments are skipped.
+func runScanFrom(path string, parallel int, d commandDeps, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner, lists []string, opts scan.Options) error {
+	var reader io.Reader
+	if path == "-" {
+		reader = os.Stdin
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("scan -from: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		reader = f
+	}
+
+	var inputs []string
+	sc := bufio.NewScanner(reader)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		inputs = append(inputs, line)
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("scan -from: %w", err)
+	}
+	if scanner == nil {
+		scanner = d.scanner(lists, opts)
+	}
+
+	results := make([]scanLineResult, len(inputs))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	workers := parallel
+	if workers > len(inputs) {
+		workers = len(inputs)
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				results[i] = scanOneFrom(inputs[i], scanFn, scanner)
+			}
+		}()
+	}
+	for i := range inputs {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+
+	enc := json.NewEncoder(d.stdout)
+	worst := exitSuccess
+	for _, r := range results {
+		if err := enc.Encode(r); err != nil {
+			return fmt.Errorf("scan -from: write result: %w", err)
+		}
+		if r.ExitCode > worst {
+			worst = r.ExitCode
+		}
+	}
+	if worst != exitSuccess {
+		return &commandExitError{code: worst}
+	}
+	return nil
+}
+
+func scanOneFrom(line string, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner) scanLineResult {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var (
+		asset mechanics.Asset
+		err   error
+	)
+	if scan.IsContractAddress(line) {
+		asset, err = scanner.ResolveAsset(ctx, line)
+	} else {
+		asset, err = scan.ParseAsset(line)
+	}
+	if err != nil {
+		return scanLineResult{Asset: line, Error: "scan: " + err.Error(), ExitCode: exitCodeForError(fmt.Errorf("scan: %w", err))}
+	}
+	report, err := scanFn(ctx, asset)
+	if err != nil {
+		return scanLineResult{Asset: line, Error: err.Error(), ExitCode: exitCodeForError(err)}
+	}
+	return scanLineResult{Asset: line, Report: report}
 }
 
 // scanFuncForRecording returns the scan function for the scanning subcommands

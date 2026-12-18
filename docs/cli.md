@@ -31,6 +31,9 @@ usage:
                                   serve the HTTP API and UI
   assay healthcheck [-url URL]
                                   probe a running server's /healthz endpoint
+  assay doctor [-network testnet|pubnet] [-horizon URL] [-rpc URL]
+                [-stellar-expert URL] [-timeout D]
+                                  check the runtime configuration and endpoints
   assay version                   print scanner identity, preimage encodings
                                   and build (VCS, Go) information
 
@@ -188,6 +191,26 @@ Every command that takes an asset — `scan`, `attestation`, `history`,
 `verify` — refuses it the same way, so the native asset can never be scanned
 or attested from the CLI. A credit asset whose code merely happens to be XLM
 (`XLM-G…`) is scanned as the ordinary asset it is.
+
+### Scanning many assets with `-from`
+
+`assay scan -from PATH` (or `-from -` for stdin) reads one asset per line,
+skips blank lines and `#` comments, and scans up to `-parallel N` assets at a
+time (default 2, maximum 8), sharing one scanner so the reputation cache warms
+across assets. Output is NDJSON in the same order as the input:
+
+```
+{"asset":"USDC-G…","report":{…}}
+{"asset":"AQUA-G…","error":"…","exit_code":5}
+```
+
+A malformed line is reported in its own object with `exit_code: 2` and does not
+abort the run. The process exit code is 0 when every line succeeded, otherwise
+the most severe class seen, using this precedence (highest first):
+`5` undetermined, `4` upstream unavailable, `3` not found, `2` usage/malformed
+line, `1` generic failure. `-record` works with `-from` and writes all
+upstream responses into the one directory. `-from` cannot be combined with a
+positional asset.
 
 ## assay attestation
 
@@ -542,6 +565,39 @@ vcs.modified:  false
   facts `go version -m` prints, reduced to the ones a verifier needs. The VCS
   fields read `unknown` when the binary carries no VCS stamp (for example a
   release built with `-buildvcs=false`).
+
+## assay doctor
+
+Checks the runtime configuration against the endpoints a scan uses and prints
+what is wrong, with a fix hint for each failure. It probes Horizon, Soroban RPC
+and StellarExpert with a short timeout and compares the network passphrases
+Horizon and Soroban RPC report against the selected network.
+
+```
+./assay doctor -network testnet
+./assay doctor -network pubnet -horizon https://horizon.stellar.org \
+  -rpc https://mainnet.sorobanrpc.com
+```
+
+Effective values come from the flags, then the environment, then the defaults
+for the selected network:
+
+| Setting | Flag | Environment | Default (testnet) |
+| --- | --- | --- | --- |
+| network | `-network` | `ASSAY_NETWORK` | `testnet` |
+| Horizon | `-horizon` | `ASSAY_HORIZON_URL` | `https://horizon-testnet.stellar.org` |
+| Soroban RPC | `-rpc` | `ASSAY_RPC_URL` | `https://soroban-testnet.stellar.org` |
+| StellarExpert | `-stellar-expert` | `ASSAY_STELLAREXPERT_URL` | `https://api.stellar.expert` |
+
+`pubnet` selects the pubnet default Horizon and RPC endpoints. The output
+lists every effective value and its source (flag, environment or default),
+then one `PASS` or `FAIL` line per endpoint. A network mismatch names both
+passphrases. Any failed check makes the command exit non-zero; an unreachable
+source is reported after `-timeout` (default 3s) instead of hanging.
+
+`make doctor` is the related local toolchain check: it compares the local
+Go, Rust, wasm target, `stellar` CLI and ShellCheck against the versions this
+repo pins, and reports `OK` or `MISMATCH` for each.
 
 ## Exit codes
 

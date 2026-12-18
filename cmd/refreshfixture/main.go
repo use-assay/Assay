@@ -46,8 +46,22 @@ func run(args []string, stdout, stderr io.Writer, r refresher) int {
 	root := fs.String("root", "internal/mechanics/testdata", "fixture root holding PROVENANCE.md and manifest.json")
 	dryRun := fs.Bool("dry-run", false, "show the diff without writing")
 	acceptVerdictChange := fs.Bool("accept-verdict-change", false, "proceed even when re-capturing changes the subject's eval verdict")
+	fromRecording := fs.String("from-recording", "", "build a corpus subject from a directory written by assay scan -record")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+
+	if *fromRecording != "" {
+		if *subject == "" {
+			_, _ = fmt.Fprintln(stderr, "usage: refreshfixture -from-recording <dir> -subject <name> [-root <dir>]")
+			return 2
+		}
+		if err := fixtures.ConvertRecording(*fromRecording, *subject, *root); err != nil {
+			_, _ = fmt.Fprintf(stderr, "from-recording: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "%s: converted from %s with review required before eval\n", *subject, *fromRecording)
+		return 0
 	}
 
 	if *subject == "" {

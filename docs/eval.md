@@ -91,6 +91,26 @@ subject), and [`PROVENANCE.md`](../internal/mechanics/testdata/PROVENANCE.md)
 is the human index of where each capture came from. `metadata.json` is the
 eval's contract: per-file provenance plus the verdict the eval enforces.
 
+## Turning a `-record` capture into a subject
+
+`assay scan -record DIR ASSET` saves the exact upstream responses a live scan
+used. To promote that capture into a corpus subject:
+
+```sh
+./assay scan -record /tmp/rec USDZ-GAKT…6XPR >/dev/null
+go run ./cmd/refreshfixture -from-recording /tmp/rec -subject usdz-new -root /tmp/corpus
+```
+
+The converter maps recorded Horizon, SEP-1 and StellarExpert responses to
+`asset.json` / `account.json` / `stellar.toml` (or `.status`/`.err` markers),
+`directory.json` and `blocked.json`, normalises JSON, and writes a
+`metadata.json` whose `expected` block is derived from the reconstructed
+subject and marked `"review": "required"`. It refuses to overwrite an existing
+subject and appends generated rows to `PROVENANCE.md` and `manifest.json` when
+those files exist. Unreviewed subjects are excluded from `eval.Corpus` with a
+clear `eval: skipping subject ...` message until a human reviews the fixtures
+and labels.
+
 ## Results
 
 Measured output from fixtures captured on 2026-08-10. `TestEval` asserts every

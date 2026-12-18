@@ -129,6 +129,24 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-18 — `assay doctor`, startup monitor, changelog gate, one Go
+  version source.** `assay doctor` resolves the effective network, Horizon,
+  Soroban RPC and StellarExpert settings from flags and environment, probes
+  each endpoint with a short timeout, compares network passphrases, and prints
+  one line per check with a fix hint; it exits non-zero when a check fails.
+  `make doctor` checks the local toolchain against the versions the repo pins.
+  A scheduled monitor opens or updates one tracking issue when a required
+  workflow shows `startup_failure` on recent pull request runs. A CI check
+  requires a `CHANGELOG.md` entry when `cmd/assay/main.go`, `openapi.yaml`,
+  `internal/mechanics/mechanics.go` or `internal/api/api.go` changes; the
+  documented `skip-changelog` label opts out. `go.mod` is the single source of
+  the Go patch version: CI derives its attest-reproducibility matrix with
+  `scripts/go-version.sh`, and a test fails when another file repeats the
+  patch version
+  ([#778](https://github.com/use-assay/Assay/issues/778),
+  [#781](https://github.com/use-assay/Assay/issues/781),
+  [#784](https://github.com/use-assay/Assay/issues/784),
+  [#811](https://github.com/use-assay/Assay/issues/811)).
 - **2026-12-18 — asset cache, observe formats, scheduler state.** StellarExpert
   asset metadata is cached for 20 s by network, code and issuer, with a
   1024-entry bound (`-cache-asset-ttl`); `-observe` accepts `attested.json` as

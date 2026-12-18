@@ -29,6 +29,10 @@
 
 use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env, Vec};
 
+mod decision;
+
+pub use decision::PolicyViolation;
+
 // ---------------------------------------------------------------------------
 // The registry interface, as an integrator declares it.
 // ---------------------------------------------------------------------------
@@ -145,6 +149,11 @@ pub const CAPABILITY_MASK: u32 = MECH_AUTH_REQUIRED | MECH_AUTH_REVOCABLE | MECH
 /// this mask has `severity >= 3` by construction.
 pub const CONFISCATION_MASK: u32 = MECH_CLAWBACK_ENABLED;
 
+// The pure decision module is compiled by both this crate and the Kani
+// harnesses; these assertions keep its copies of the ABI constants in sync.
+const _: () = assert!(CONFISCATION_MASK == decision::CONFISCATION_MASK);
+const _: () = assert!(SEVERITY_HIGH == decision::SEVERITY_HIGH);
+
 // The registry's `SEVERITY_HIGH`. The confiscation invariant is stated in
 // terms of the stored severity, not a caller's ceiling, so the comparison
 // needs the level by name. Kept private: this crate exports the mechanics ABI,
@@ -157,26 +166,6 @@ pub const MAX_ATTESTORS: u32 = 16;
 // ---------------------------------------------------------------------------
 // The policy helper.
 // ---------------------------------------------------------------------------
-
-/// Why a policy refused an attestation.
-///
-/// The variants are the same refusals the example gate reports as contract
-/// errors, so a caller maps them one-to-one and a caller's client can still
-/// tell "the issuer can take it" from "this attestation is stale".
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PolicyViolation {
-    /// The newest attestation is older than the configured freshness policy.
-    AttestationStale,
-    /// Severity exceeds the configured policy ceiling.
-    SeverityTooHigh,
-    /// The stored attestation is internally inconsistent: it carries the
-    /// clawback capability below `SEVERITY_HIGH`. The registry refuses to
-    /// write this, but a gate must not depend on the writer having been
-    /// correct.
-    Inconsistent,
-    /// The issuer holds a power in the configured refused-mechanics mask.
-    IssuerCanTakeIt,
-}
 
 /// Checks one attestation against a freshness window, a severity ceiling, the
 /// confiscation invariant and a refused-mechanics mask, in that order.
@@ -212,19 +201,17 @@ pub fn check_policy(
     max_age_secs: u64,
     refused_mechanics: u32,
 ) -> Result<(), PolicyViolation> {
-    if now.saturating_sub(safety.attested_at) > max_age_secs {
-        return Err(PolicyViolation::AttestationStale);
-    }
-    if safety.severity > max_severity {
-        return Err(PolicyViolation::SeverityTooHigh);
-    }
-    if safety.flags & CONFISCATION_MASK != 0 && safety.severity < SEVERITY_HIGH {
-        return Err(PolicyViolation::Inconsistent);
-    }
-    if safety.flags & refused_mechanics != 0 {
-        return Err(PolicyViolation::IssuerCanTakeIt);
-    }
-    Ok(())
+    decision::check_policy(
+        decision::SafetyFacts {
+            severity: safety.severity,
+            flags: safety.flags,
+            attested_at: safety.attested_at,
+        },
+        now,
+        max_severity,
+        max_age_secs,
+        refused_mechanics,
+    )
 }
 
 #[cfg(test)]
