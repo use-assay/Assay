@@ -21,10 +21,10 @@ ASSAY_NETWORK=testnet ./assay serve
 
 `-horizon URL` (or `ASSAY_HORIZON_URL`) chooses the Horizon instance. An SDF
 host names its own network: `horizon-testnet.stellar.org` is testnet and
-`horizon.stellar.org` is pubnet. Any other host is taken to be pubnet unless
-`-network testnet` is also given. A `-network` that contradicts an SDF Horizon
-URL is refused at startup, and a network that cannot be named is an error
-rather than a guess.
+`horizon.stellar.org` is pubnet. Any other host is not recognized, so the
+network must be declared with `-network`. A `-network` that contradicts an SDF
+Horizon URL is refused at startup, and a network that cannot be named is an
+error rather than a guess.
 
 `verify` and `registry-history` use `-network` (default `testnet`) for the
 registry's network. `verify` also defaults its `-registry-rpc` to the SDF
