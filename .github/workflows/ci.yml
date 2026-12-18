@@ -336,6 +336,17 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color -shellcheck= -pyflakes=
 
+      # Issue forms are YAML documents GitHub parses before it renders them.
+      # A syntax error silently takes the form out of the new-issue chooser.
+      - name: issue templates are valid YAML
+        run: |
+          python3 - <<'PY'
+          import glob, yaml
+          for f in glob.glob('.github/ISSUE_TEMPLATE/*.yml'):
+              yaml.safe_load(open(f))
+          print('issue templates: YAML ok')
+          PY
+
   # examples/systemd/assay.service is documented in docs/serving.md as passing
   # systemd-analyze verify; this job keeps that claim true. verify checks that
   # ExecStart's binary exists, so the job builds and installs it first.
