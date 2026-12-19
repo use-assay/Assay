@@ -54,6 +54,16 @@ an upstream outage, or an encoder change merged since the last green run.
 Check `git log` for `internal/attest` and re-run once before classifying assets
 one by one.
 
+A specific common outage is `reputation could not complete`: every asset
+reports it when the StellarExpert directory endpoint is down or rate-limiting.
+That is Class A (inconclusive), not a code or evidence defect. Confirm the
+source is unavailable (for example `curl -sS https://api.stellar.expert/explorer/directory/<issuer>`
+returns a 5xx or timeout), re-run `gh workflow run reproducibility.yml` after
+the source recovers, and do not re-attest. The scheduled run of 2026-12-14
+(#700) hit this pattern: nine of ten assets failed with `reputation could not
+complete` on all three attempts, plus one evidence hash mismatch to inspect
+separately after a successful baseline run.
+
 ## 2. Act: one action per class
 
 | Class | Action | Re-attest? |

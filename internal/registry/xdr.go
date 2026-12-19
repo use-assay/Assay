@@ -17,13 +17,13 @@ type scVal struct {
 const (
 	scvBool    uint32 = 0  // SCV_BOOL
 	scvVoid    uint32 = 1  // SCV_VOID
-	scvU32     uint32 = 5  // SCV_U32
-	scvI32     uint32 = 6  // SCV_I32
-	scvU64     uint32 = 7  // SCV_U64
-	scvI64     uint32 = 8  // SCV_I64
-	scvSymbol  uint32 = 14 // SCV_SYMBOL
+	scvU32     uint32 = 3  // SCV_U32
+	scvI32     uint32 = 4  // SCV_I32
+	scvU64     uint32 = 5  // SCV_U64
+	scvI64     uint32 = 6  // SCV_I64
+	scvSymbol  uint32 = 15 // SCV_SYMBOL
 	scvAddress uint32 = 18 // SCV_ADDRESS
-	scvMap     uint32 = 20 // SCV_MAP
+	scvMap     uint32 = 17 // SCV_MAP
 	scvVec     uint32 = 16 // SCV_VEC
 	scvBytes   uint32 = 13 // SCV_BYTES
 )

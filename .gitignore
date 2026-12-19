@@ -27,3 +27,6 @@ node_modules/
 
 # Attestation run records written by `make attest`; the operator archives them
 /attest-runs/
+
+# Python bytecode cache from local script runs.
+__pycache__/
