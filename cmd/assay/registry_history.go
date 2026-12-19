@@ -314,7 +314,7 @@ func runRegistryHistory(args []string, d commandDeps) error {
 	registryRPC := fs.String("registry-rpc", envOr("ASSAY_RPC_URL", registry.DefaultRPCURL), "Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	rpcURL := fs.String("rpc", "", "alias for -registry-rpc")
 	contract := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID), "registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"), "network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, d.stderr)
 	asJSON := fs.Bool("json", false, "print the history as JSON")
 	if err := parseFlags(fs, args); err != nil {
 		return err

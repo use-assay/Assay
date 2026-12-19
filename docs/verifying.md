@@ -171,11 +171,14 @@ checksum as equivalent.
 ### What this does and does not establish
 
 It establishes that the binary is byte-identical to one built by this
-repository's release workflow from this tag. It does **not** establish that the
-code is correct, that the build was free of a compromised dependency, or that
-the tag is the version its name suggests. Provenance says *where the bytes came
-from*, not *what the bytes do* — and what they do is what steps 1–6 below
-check, against evidence rather than against the binary's own report.
+repository's release workflow from this tag — a workflow that also gates
+publication on `govulncheck -mode=binary` against each built artifact and its
+embedded Go toolchain. It does **not** establish that the
+code is correct, that the build was free of a zero-day or unindexed compromised
+dependency, or that the tag is the version its name suggests. Provenance says
+*where the bytes came from*, not *what the bytes do* — and what they do is what
+steps 1–6 below check, against evidence rather than against the binary's own
+report.
 
 To reproduce the build yourself instead of trusting the attestation, see
 "Reproducible scanner builds" in

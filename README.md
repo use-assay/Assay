@@ -112,6 +112,7 @@ Check an attestation, investigate a verdict, audit what Assay claims.
 | [docs/eval.md](docs/eval.md) | Labelled trap/legitimate set and current results |
 | [docs/severity-rating-comparison.md](docs/severity-rating-comparison.md) | Dated comparison of Assay severity with StellarExpert's rating for the top-50 fixture and scanned sample |
 | [docs/wallet-clawback-survey.md](docs/wallet-clawback-survey.md) | What Freighter, LOBSTR, xBull, StellarX and Albedo warn a user about before adding a clawback-enabled trustline (surveyed 2026-10-20) |
+| [docs/indirect-exposure.md](docs/indirect-exposure.md) | How freeze and clawback reach liquidity-pool shares and claimable balances, demonstrated on testnet, and what a per-holder check could detect |
 
 ### For contributors
 

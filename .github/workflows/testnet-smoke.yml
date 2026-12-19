@@ -1,0 +1,68 @@
+name: Testnet smoke
+
+on:
+  schedule:
+    - cron: "0 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go build -o assay ./cmd/assay
+      - name: Scan the testnet fixture
+        id: scan
+        env:
+          ASSET: USDC-GA2BYV7QJ75ZAZXQBEDX5CAYXIRMXELJYRK5O6IHF2RLCDKVQU2ZSKBU
+        run: |
+          set -euo pipefail
+          ./assay serve -network testnet -addr 127.0.0.1:8080 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:8080
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "$base/healthz" >/dev/null
+          inconclusive() {
+            echo "::warning::Testnet smoke inconclusive: $1"
+            echo "Inconclusive: $1" >> "$GITHUB_STEP_SUMMARY"
+            echo "outcome=inconclusive" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          status=$(curl -sS --max-time 90 -o report.json -w '%{http_code}' "$base/api/v1/scan?asset=$ASSET")
+          case "$status" in
+            200) ;;
+            404|429|502|503|504) inconclusive "testnet asset or upstream unavailable (HTTP $status)" ;;
+            *) echo "::error::Unexpected scan status $status"; exit 1 ;;
+          esac
+          jq -e --arg asset "$ASSET" '
+            .network == "Test SDF Network ; September 2015" and
+            (.asset.code + "-" + .asset.issuer == $asset) and
+            has("schema_version") and has("severity") and has("base_severity") and
+            (.undetermined | type == "boolean") and
+            (.findings | type == "array" and length > 0) and
+            (.sources | type == "array" and length > 0)
+          ' report.json
+          if jq -e 'any(.sources[]; .source == "stellar.expert/asset" and .outcome == "failed")' report.json; then
+            inconclusive "StellarExpert asset metadata unavailable or unreadable"
+          fi
+          echo "outcome=success" >> "$GITHUB_OUTPUT"
+      - name: Track scheduled failures and recovery
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.scan.outputs.outcome }}
+        run: |
+          ./scripts/notify-scheduled-failure.sh \
+            --workflow "${{ github.workflow }}" \
+            --outcome "${OUTCOME:-failure}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

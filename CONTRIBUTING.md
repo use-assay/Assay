@@ -150,7 +150,9 @@ No new Go or Rust dependency is added without a maintainer decision, as the
 pull request checklist says. Dependency health is checked in CI as well:
 
 - Go modules and the standard library are scanned by `govulncheck` in
-  `.github/workflows/security.yml`.
+  `.github/workflows/security.yml`, and `.github/workflows/release.yml` also
+  runs `govulncheck -mode=binary` against every built release binary (reporting
+  the embedded Go toolchain version) before publishing.
 - The contracts' `assay-contracts/Cargo.lock` is scanned by `cargo-audit` in the
   same workflow, on the weekly schedule, on pushes to `main`, and on pull
   requests that change `Cargo.lock`.
@@ -439,6 +441,12 @@ refuses anything surprising rather than guessing:
    ```sh
    go version -m ./assay | grep mod
    ```
+
+   Before checksumming, signing provenance or creating the GitHub release, the
+   workflow also scans every built artifact (`dist/assay` and each
+   cross-compiled binary) with `govulncheck -mode=binary`, logging the embedded
+   Go toolchain version from `go version -m` and failing the release if any
+   reachable advisory is present (#808).
 
 3. That stamp is also the scanner identity. `internal/version.Version` is read
    from the binary's build info and `attest.ScannerIdentity` is initialized

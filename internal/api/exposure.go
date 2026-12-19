@@ -26,8 +26,11 @@ const (
 	// to exposure when the server is built without its own limiter. The burst
 	// lets a wallet render its first page immediately; the refill lets it
 	// walk the rest without tripping the limit.
-	defaultExposureBurst = 5
-	defaultExposureRate  = 1 // token per second
+	DefaultExposureBurst = 5
+	DefaultExposureRate  = 1 // token per second
+
+	defaultExposureBurst = DefaultExposureBurst
+	defaultExposureRate  = DefaultExposureRate
 
 	// DefaultExposureConcurrency is how many of a page's assets are scanned at
 	// once when Server.ExposureConcurrency is unset. It is a per-request bound:

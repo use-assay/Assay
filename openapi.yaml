@@ -560,12 +560,55 @@ components:
             answered: source returned data. not_listed: source answered but
             had no entry for this asset. failed: fetch or parse error.
             skipped: source was not consulted (e.g. no home_domain).
+        reason:
+          type: string
+          description: Explanation for a skipped or failed source, when available.
         retrieved_at:
           type: string
           format: date-time
           description: >-
             When the source answered or when the attempt was made for a
             failed fetch. Zero for skipped sources.
+    DistributionAccounts:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts across authorization states.
+        restricted is authorized_to_maintain_liabilities + unauthorized.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized, restricted]
+      properties:
+        authorized:
+          type: integer
+        authorized_to_maintain_liabilities:
+          type: integer
+        unauthorized:
+          type: integer
+        restricted:
+          type: integer
+    DistributionBalances:
+      type: object
+      description: >-
+        Horizon /assets balance totals across authorization states, rendered as
+        the exact decimal strings Horizon returns.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized]
+      properties:
+        authorized:
+          type: string
+        authorized_to_maintain_liabilities:
+          type: string
+        unauthorized:
+          type: string
+    Distribution:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts and balance totals across
+        authorization states (#766). JSON-only report metadata outside the
+        evidence preimage.
+      required: [accounts, balances]
+      properties:
+        accounts:
+          $ref: '#/components/schemas/DistributionAccounts'
+        balances:
+          $ref: '#/components/schemas/DistributionBalances'
     ClockSkew:
       type: object
       description: >-
@@ -728,6 +771,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Evidence'
+        distribution:
+          $ref: '#/components/schemas/Distribution'
         sources:
           type: array
           description: >-
