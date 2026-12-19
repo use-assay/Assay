@@ -1011,27 +1011,11 @@ func sourcesFromSubject(s *Subject) []SourceOutcome {
 		RetrievedAt: tomlAt,
 	})
 
-	// Admin reads are optional evidence. An absent endpoint is not a clean read.
-	if s.SACAdminSkipped != "" || s.SACAdminErr != "" || s.SACAdmin != "" {
-		admin := SourceOutcome{Source: "sac_admin", URL: s.SACAdminURL}
-		switch {
-		case s.SACAdminSkipped != "":
-			admin.Outcome, admin.Reason = "skipped", s.SACAdminSkipped
-		case s.SACAdminErr != "":
-			admin.Outcome, admin.Reason = "failed", s.SACAdminErr
-			admin.RetrievedAt = NewCanonicalTime(s.SACAdminAttemptedAt)
-		default:
-			admin.Outcome = "answered"
-			admin.RetrievedAt = NewCanonicalTime(s.SACAdminFetchedAt)
-		}
-		out = append(out, admin)
-	}
-
 	if s.ReputationSkipped != "" {
 		for _, source := range []string{"stellar.expert/directory", "stellar.expert/blocked-domains", "stellar.expert/asset"} {
 			out = append(out, SourceOutcome{Source: source, Outcome: "skipped", Reason: s.ReputationSkipped})
 		}
-		return out
+		return appendAdminSource(out, s)
 	}
 
 	// stellar.expert/directory
@@ -1126,5 +1110,24 @@ func sourcesFromSubject(s *Subject) []SourceOutcome {
 		})
 	}
 
+	return appendAdminSource(out, s)
+}
+
+func appendAdminSource(out []SourceOutcome, s *Subject) []SourceOutcome {
+	// Admin reads are optional evidence. An absent endpoint is not a clean read.
+	if s.SACAdminSkipped != "" || s.SACAdminErr != "" || s.SACAdmin != "" {
+		admin := SourceOutcome{Source: "sac_admin", URL: s.SACAdminURL}
+		switch {
+		case s.SACAdminSkipped != "":
+			admin.Outcome, admin.Reason = "skipped", s.SACAdminSkipped
+		case s.SACAdminErr != "":
+			admin.Outcome, admin.Reason = "failed", s.SACAdminErr
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminAttemptedAt)
+		default:
+			admin.Outcome = "answered"
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminFetchedAt)
+		}
+		out = append(out, admin)
+	}
 	return out
 }

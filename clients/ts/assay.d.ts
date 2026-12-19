@@ -634,6 +634,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "answered" | "not_listed" | "failed" | "skipped";
+            /** @description Explanation for a skipped or failed source, when available. */
+            reason?: string;
             /**
              * Format: date-time
              * @description When the source answered or when the attempt was made for a failed fetch. Zero for skipped sources.

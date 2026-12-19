@@ -560,6 +560,9 @@ components:
             answered: source returned data. not_listed: source answered but
             had no entry for this asset. failed: fetch or parse error.
             skipped: source was not consulted (e.g. no home_domain).
+        reason:
+          type: string
+          description: Explanation for a skipped or failed source, when available.
         retrieved_at:
           type: string
           format: date-time
