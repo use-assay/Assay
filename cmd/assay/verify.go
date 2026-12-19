@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/use-assay/assay/internal/archive"
 	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/bundle"
 	"github.com/use-assay/assay/internal/differential"
@@ -467,6 +469,10 @@ func runVerify(args []string) error {
 		"registry contract id (env ASSAY_CONTRACT_ID)")
 	network := registryNetworkFlags(fs, os.Stderr)
 	scanNetwork := verifyScanNetwork(fs)
+	atLedger := fs.Uint64("at-ledger", 0,
+		"verify the issuer flags from the history archive checkpoint containing this ledger instead of a live scan")
+	archiveURL := fs.String("archive-url", envOr("ASSAY_ARCHIVE_URL", "https://history.stellar.org/prd/core-testnet/core_testnet_001"),
+		"history archive URL used by -at-ledger (env ASSAY_ARCHIVE_URL)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -479,6 +485,9 @@ func runVerify(args []string) error {
 		}
 		if *differentialEnabled {
 			return fmt.Errorf("verify -bundle cannot run -differential: a bundle has no live scan to re-derive flags from")
+		}
+		if *atLedger != 0 {
+			return fmt.Errorf("verify -bundle cannot run -at-ledger: a bundle has no issuer account to read from an archive")
 		}
 		code, err := verifyBundle(*bundlePath, *asJSON, os.Stdout)
 		if err != nil {
@@ -504,6 +513,36 @@ func runVerify(args []string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+
+	if *atLedger != 0 {
+		if *atLedger > math.MaxUint32 {
+			return fmt.Errorf("verify -at-ledger: ledger %d is out of range", *atLedger)
+		}
+		client := &archive.Client{BaseURL: *archiveURL}
+		flags, header, err := client.FlagsAtLedger(ctx, uint32(*atLedger), asset.Issuer)
+		if err != nil {
+			return fmt.Errorf("verify -at-ledger: %w", err)
+		}
+		result := struct {
+			Issuer         string        `json:"issuer"`
+			Checkpoint     uint32        `json:"checkpoint"`
+			BucketListHash string        `json:"bucket_list_hash"`
+			Flags          horizon.Flags `json:"flags"`
+		}{asset.Issuer, header.LedgerSeq, fmt.Sprintf("%x", header.BucketListHash), flags}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(result); err != nil {
+				return fmt.Errorf("verify -at-ledger: encode: %w", err)
+			}
+		} else {
+			fmt.Printf("issuer %s at checkpoint %d (ledger %d)\n", result.Issuer, header.LedgerSeq, *atLedger)
+			fmt.Printf("bucket list hash %s\n", result.BucketListHash)
+			fmt.Printf("flags: auth_required=%t auth_revocable=%t auth_immutable=%t auth_clawback_enabled=%t\n",
+				flags.AuthRequired, flags.AuthRevocable, flags.AuthImmutable, flags.AuthClawbackEnabled)
+		}
+		return nil
+	}
 
 	differentialRPC := ""
 	if *differentialEnabled {

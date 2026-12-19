@@ -144,6 +144,23 @@ release derived from it, because the preimage must be byte-identical across
 toolchains; a version below the floor could not build the module and is
 deliberately not in the matrix.
 
+### macOS and Windows
+
+CI runs the full Go test suite on `ubuntu-latest`, `macos-latest` and
+`windows-latest` (the `cross-os` job in `.github/workflows/ci.yml`). On a
+Windows checkout use PowerShell or Git Bash; the Go commands are the same:
+
+```powershell
+go test ./...
+go build ./cmd/assay
+```
+
+No test is excluded by operating system. A test that genuinely needs a
+Unix-only facility (a shell, a signal or a POSIX path) calls `t.Skip` with
+the reason on Windows, so the gap is visible in the log rather than silent.
+Shell scripts (`scripts/*.sh`, `Makefile` recipes) and the contract toolchain
+stay Linux/macOS; on Windows run the Go suite directly or use WSL for those.
+
 ### Dependency policy
 
 No new Go or Rust dependency is added without a maintainer decision, as the
