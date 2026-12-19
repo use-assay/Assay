@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/scan"
 )
 
@@ -25,7 +26,7 @@ func TestSubjectSkipsSACAdminWithoutRPC(t *testing.T) {
 	sc.Toml.HTTP.Transport = &singleHostTransport{host: strings.TrimPrefix(fs.toml.URL, "http://")}
 	sc.SACAdminRPC = ""
 
-	sub, err := sc.Subject(context.Background(), mustParse(t, "USDC-"+scanIssuer))
+	rep, sub, err := sc.ScanWithSubject(context.Background(), mustParse(t, "USDC-"+scanIssuer))
 	if err != nil {
 		t.Fatalf("Subject: %v", err)
 	}
@@ -38,6 +39,7 @@ func TestSubjectSkipsSACAdminWithoutRPC(t *testing.T) {
 	if sub.SACAdminErr != "" {
 		t.Errorf("a skipped lookup must not be recorded as a failure: %q", sub.SACAdminErr)
 	}
+	assertAdminSource(t, rep, "skipped", sub.SACAdminSkipped)
 	if sub.SACAddress == "" {
 		t.Error("the SAC address should be derivable even when the admin is not read")
 	}
@@ -119,6 +121,7 @@ func TestSubjectReadsSACAdmin(t *testing.T) {
 	if sub.SACAdmin != "GAIFQB42YWW6IRWMT7WFFZUB22HJ2SMBZ6SDMVEXALGE6XK5GGB3PPHJ" {
 		t.Fatalf("SACAdmin = %q, want the fixture's admin", sub.SACAdmin)
 	}
+	assertAdminSource(t, rep, "answered", "")
 	if sub.SACAddress == "" || sub.SACAdminURL != rpc.URL {
 		t.Errorf("admin read is not attributed: sac=%q url=%q", sub.SACAddress, sub.SACAdminURL)
 	}
@@ -152,4 +155,17 @@ func mustReadFile(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return b
+}
+
+func assertAdminSource(t *testing.T, rep *mechanics.Report, outcome, reason string) {
+	t.Helper()
+	for _, src := range rep.Sources {
+		if src.Source == "sac_admin" {
+			if src.Outcome != outcome || src.Reason != reason {
+				t.Errorf("unexpected admin source: %+v", src)
+			}
+			return
+		}
+	}
+	t.Fatal("missing sac_admin in report sources")
 }

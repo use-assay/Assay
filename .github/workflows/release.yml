@@ -121,6 +121,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Source scanning in security.yml would not catch a release built with a
+      # different Go toolchain (#808). Scan the built binary itself before
+      # checksumming, attesting or publishing so any reachable stdlib or module
+      # advisory in the artifact fails the release.
+      - name: govulncheck the release binary
+        run: |
+          set -euo pipefail
+          toolchain="$(go version -m dist/assay | awk 'NR == 1 { print $2 }')"
+          echo "scanning dist/assay (embedded Go toolchain: ${toolchain:-<unknown>}; runner: $(go version))"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -mode=binary dist/assay
+          {
+            echo
+            echo "govulncheck (\`-mode=binary\`): clean on \`dist/assay\` (toolchain \`${toolchain:-<unknown>}\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: checksum and notes
         run: |
           tag="${GITHUB_REF_NAME}"
@@ -274,6 +289,13 @@ jobs:
           src="$(go env GOPATH)/bin/${GOOS}_${GOARCH}/assay$(go env GOEXE)"
           mkdir -p dist
           mv "${src}" "dist/${{ matrix.asset }}"
+      - name: govulncheck cross-compiled binary
+        run: |
+          set -euo pipefail
+          artifact="dist/${{ matrix.asset }}"
+          toolchain="$(go version -m "$artifact" | awk 'NR == 1 { print $2 }')"
+          echo "scanning ${artifact} (embedded Go toolchain: ${toolchain:-<unknown>}; runner: $(go version))"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -mode=binary "$artifact"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cross-${{ matrix.goos }}-${{ matrix.goarch }}

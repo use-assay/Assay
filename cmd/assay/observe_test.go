@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	historystore "github.com/use-assay/assay/internal/history"
 	"github.com/use-assay/assay/internal/mechanics"
 )
 
@@ -243,5 +244,110 @@ func TestScheduledObservationRecordsFailure(t *testing.T) {
 	}
 	if !strings.Contains(snap.LastError, "1 of 1 scheduled scans failed") {
 		t.Errorf("last_error = %q, want it to describe the failed round", snap.LastError)
+	}
+}
+
+func TestScanAllRecordsOneHistoryEntryPerAssetInTempFile(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "observations.jsonl")
+	store, err := historystore.Open(historyPath)
+	if err != nil {
+		t.Fatalf("history.Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &api.Server{History: store, Log: log}
+	scanner := &fakeScheduledScanner{}
+
+	assets := []mechanics.Asset{
+		{Code: "AQUA", Issuer: "GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA"},
+		{Code: "USDC", Issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"},
+		{Code: "XRP", Issuer: "GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5"},
+	}
+
+	failures := scanAll(context.Background(), log, scanner, srv, assets)
+	if failures != 0 {
+		t.Fatalf("scanAll failures = %d, want 0", failures)
+	}
+
+	for _, asset := range assets {
+		entries := store.List(asset)
+		if len(entries) != 1 {
+			t.Errorf("store.List(%s) len = %d, want 1", asset, len(entries))
+		}
+	}
+
+	// Reopen the temp history file to verify persistence on disk.
+	if err := store.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+	reopened, err := historystore.Open(historyPath)
+	if err != nil {
+		t.Fatalf("reopen history file: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	for _, asset := range assets {
+		if got := reopened.Len(asset); got != 1 {
+			t.Errorf("reopened.Len(%s) = %d, want 1", asset, got)
+		}
+	}
+}
+
+func TestRunScheduledObservationShortIntervalPersistsHistoryAndCancelsPromptly(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "scheduled.jsonl")
+	store, err := historystore.Open(historyPath)
+	if err != nil {
+		t.Fatalf("history.Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	state := api.NewSchedulerState(15 * time.Millisecond)
+	srv := &api.Server{History: store, Scheduler: state, Log: log}
+	scanner := &fakeScheduledScanner{}
+
+	assets := []mechanics.Asset{
+		{Code: "AQUA", Issuer: "GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA"},
+		{Code: "USDC", Issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runScheduledObservation(ctx, log, scanner, srv, assets, 15*time.Millisecond)
+	}()
+
+	// Wait for at least two rounds (initial + one tick) across both assets (>= 4 scans).
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		scanner.mu.Lock()
+		count := scanner.scans
+		scanner.mu.Unlock()
+		if count >= 4 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected at least 4 scans across two rounds, got %d", count)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	cancelStart := time.Now()
+	cancel()
+	select {
+	case <-done:
+		if elapsed := time.Since(cancelStart); elapsed > 250*time.Millisecond {
+			t.Errorf("runScheduledObservation took %s to stop after cancel, want prompt return", elapsed)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("runScheduledObservation did not stop promptly on context cancel")
+	}
+
+	for _, asset := range assets {
+		if got := store.Len(asset); got < 2 {
+			t.Errorf("store.Len(%s) = %d, want >= 2 observations after initial round + tick", asset, got)
+		}
 	}
 }

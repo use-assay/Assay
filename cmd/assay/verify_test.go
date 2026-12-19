@@ -481,8 +481,7 @@ func TestVerifyRegistryFlagsParsed(t *testing.T) {
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
 		"registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"),
-		"network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, &bytes.Buffer{})
 	rpcURL := fs.String("rpc", differential.DefaultURL,
 		"Soroban RPC URL used by -differential (distinct from -registry-rpc)")
 
@@ -524,7 +523,10 @@ func TestVerifyAndRegistryHistoryShareRegistryFlags(t *testing.T) {
 	_ = runRegistryHistory([]string{"-h"}, commandDeps{stderr: &buf})
 	historyHelp := buf.String()
 
-	registryFlags := []string{"-registry-rpc", "-contract", "-network"}
+	if !strings.Contains(verifyHelp, "-scan-network") {
+		t.Error("verify does not register -scan-network")
+	}
+	registryFlags := []string{"-registry-rpc", "-contract", "-network", "-registry-network"}
 	for _, flag := range registryFlags {
 		if !strings.Contains(verifyHelp, flag) {
 			t.Errorf("verify does not register registry flag %s", flag)

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"flag"
+	"strings"
 	"testing"
 
 	"github.com/use-assay/assay/internal/horizon"
@@ -21,6 +24,9 @@ func TestSelectNetwork(t *testing.T) {
 		{name: "matching URL", network: "testnet", url: horizon.DefaultTestnetURL, wantURL: horizon.DefaultTestnetURL},
 		{name: "unknown host is declared", network: "testnet", url: mirror, wantURL: mirror, wantDeclare: horizon.TestNet},
 		{name: "contradiction", network: "testnet", url: horizon.DefaultURL, wantErr: true},
+		{name: "private", network: "Local Test", url: mirror, wantURL: mirror, wantDeclare: "Local Test"},
+		{name: "unknown host needs declaration", url: mirror, wantErr: true},
+		{name: "private on public host", network: "Local Test", url: horizon.DefaultURL, wantErr: true},
 		{name: "typo", network: "testnett", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,5 +54,32 @@ func TestScannerNetworkFollowsHorizonURL(t *testing.T) {
 		if got := scan.New().Network; got != want {
 			t.Errorf("ASSAY_HORIZON_URL=%q: network = %q, want %q", url, got, want)
 		}
+	}
+}
+
+func TestRegistryAndScanNetworks(t *testing.T) {
+	t.Setenv("ASSAY_NETWORK", "pubnet")
+	t.Setenv("ASSAY_SCAN_NETWORK", "")
+	t.Setenv("ASSAY_REGISTRY_NETWORK", "")
+	var warning bytes.Buffer
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	reg, live := registryNetworkFlags(fs, &warning), verifyScanNetwork(fs)
+	if *reg != "pubnet" || *live != "" || !strings.Contains(warning.String(), "ASSAY_REGISTRY_NETWORK") {
+		t.Fatalf("legacy registry=%q scan=%q warning=%q", *reg, *live, warning.String())
+	}
+
+	t.Setenv("ASSAY_SCAN_NETWORK", "testnet")
+	t.Setenv("ASSAY_REGISTRY_NETWORK", "pubnet")
+	warning.Reset()
+	fs = flag.NewFlagSet("verify", flag.ContinueOnError)
+	reg, live = registryNetworkFlags(fs, &warning), verifyScanNetwork(fs)
+	if *reg != "pubnet" || *live != "testnet" || warning.Len() != 0 {
+		t.Fatalf("registry=%q scan=%q warning=%q", *reg, *live, warning.String())
+	}
+	if err := fs.Parse([]string{"-scan-network", "pubnet", "-registry-network", "testnet"}); err != nil {
+		t.Fatal(err)
+	}
+	if *reg != "testnet" || *live != "pubnet" {
+		t.Fatalf("registry=%q scan=%q", *reg, *live)
 	}
 }

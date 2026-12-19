@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -101,7 +102,7 @@ func usage(w io.Writer) {
                                   (a C... SAC address is resolved via Stellar RPC)
   assay attestation CODE-ISSUER   print the on-chain attest() arguments for one asset
   assay verify [-json] [-max-age SECS] [-differential [-rpc URL]]
-               [-registry-rpc URL] [-contract C...] [-network NETWORK] CODE-ISSUER
+               [-registry-rpc URL] [-contract C...] [-registry-network NETWORK] [-scan-network NETWORK] CODE-ISSUER
                                   compare a live scan with the on-chain attestation
                                   (with -differential, also re-read issuer flags via RPC)
   assay verify -bundle IN [-json]
@@ -110,7 +111,7 @@ func usage(w io.Writer) {
                                   compare two saved reports and print what changed
   assay history [-guarantee] [-raw] [-server URL] CODE-ISSUER
                                   print the asset's observation history
-  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-network NETWORK] [-json] ASSET
+  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-registry-network NETWORK] [-json] ASSET
                                   print the registry's attest/revoke events for an asset
                                   (CODE-ISSUER or SAC address), bounded by RPC event retention
   assay verify-preimage [-version VERSION] HASH PREIMAGE
@@ -134,8 +135,8 @@ Commands that scan also accept:
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
-  -network NAME            pubnet (default) or testnet; picks the SDF Horizon
-                           for that network. serve also reads env ASSAY_NETWORK
+  -network NAME            pubnet (default), testnet or a passphrase with a Horizon URL
+                           serve also reads ASSAY_SCAN_NETWORK (formerly ASSAY_NETWORK)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -169,13 +170,19 @@ The history command additionally accepts:
 The verify command additionally accepts:
   -registry-rpc URL       Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)
   -contract ID            registry contract id (env ASSAY_CONTRACT_ID)
-  -network NAME           network used to derive the SAC id (env ASSAY_NETWORK)
+  -scan-network NAME      live Horizon scan network (env ASSAY_SCAN_NETWORK)
+  -registry-network NAME  registry SAC network (env ASSAY_REGISTRY_NETWORK)
+  -network NAME           legacy alias for -registry-network
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
   -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
+  -scan-rate RPS          per-client /api/v1/scan refill rate in requests/s (default 0: off; env ASSAY_SCAN_RATE)
+  -scan-burst N           per-client /api/v1/scan burst size when -scan-rate > 0 (default 10; env ASSAY_SCAN_BURST)
+  -exposure-rate RPS      per-client /api/v1/exposure refill rate in requests/s (default 1; env ASSAY_EXPOSURE_RATE)
+  -exposure-burst N       per-client /api/v1/exposure burst size (default 5; env ASSAY_EXPOSURE_BURST)
   -trusted-proxies CIDR[,CIDR...]
                           trusted reverse proxy CIDRs for rate limiting
   -attested FILE          attested-set file (attested.json format); /readyz
@@ -214,7 +221,7 @@ func runWith(args []string, d commandDeps) error {
 	case "registry-history":
 		return runRegistryHistory(args[1:], d)
 	case "verify-preimage":
-		return runVerifyPreimage(args[1:])
+		return runVerifyPreimageWith(args[1:], d.stdout)
 	case "checks":
 		return runChecks(args[1:], d)
 	case "serve":
@@ -953,12 +960,83 @@ func openHistory(path string, retention int) (*historystore.Store, error) {
 	return store, nil
 }
 
+const defaultScanBurst = 10
+
+type serveRateLimits struct {
+	scanLimiter     *api.RateLimiter
+	scanSummary     string
+	exposureLimiter *api.RateLimiter
+	exposureSummary string
+}
+
+func envFloat64(key string, def float64) (float64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, usagef("serve: %s=%q: %w", key, raw, err)
+	}
+	return v, nil
+}
+
+func envInt(key string, def int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, usagef("serve: %s=%q: %w", key, raw, err)
+	}
+	return v, nil
+}
+
+func buildServeRateLimits(scanRate float64, scanBurst int, scanBurstSet bool, exposureRate float64, exposureBurst int) (serveRateLimits, error) {
+	if scanRate < 0 {
+		return serveRateLimits{}, usagef("serve: -scan-rate must be >= 0, got %g", scanRate)
+	}
+	if scanRate == 0 && scanBurstSet {
+		return serveRateLimits{}, usagef("serve: -scan-burst requires -scan-rate > 0")
+	}
+	if scanRate > 0 && scanBurst < 1 {
+		return serveRateLimits{}, usagef("serve: -scan-burst must be at least 1, got %d", scanBurst)
+	}
+	if exposureRate <= 0 {
+		return serveRateLimits{}, usagef("serve: -exposure-rate must be > 0, got %g", exposureRate)
+	}
+	if exposureBurst < 1 {
+		return serveRateLimits{}, usagef("serve: -exposure-burst must be at least 1, got %d", exposureBurst)
+	}
+
+	out := serveRateLimits{
+		scanSummary:     "off",
+		exposureLimiter: api.NewRateLimiter(exposureBurst, exposureRate),
+		exposureSummary: fmt.Sprintf("%g/s (burst %d)", exposureRate, exposureBurst),
+	}
+	if scanRate > 0 {
+		out.scanLimiter = api.NewRateLimiter(scanBurst, scanRate)
+		out.scanSummary = fmt.Sprintf("%g/s (burst %d)", scanRate, scanBurst)
+	}
+	return out, nil
+}
+
 func runServe(args []string, log *slog.Logger) error {
+	return runServeContext(context.Background(), args, log)
+}
+
+func runServeContext(parentCtx context.Context, args []string, log *slog.Logger) error {
 	fs := newFlagSet("serve")
 	assetLists := assetListFlags(fs)
 	horizonFlag := fs.String("horizon", "",
 		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL)")
-	network := networkFlag(fs, os.Getenv("ASSAY_NETWORK"))
+	scanName := os.Getenv("ASSAY_SCAN_NETWORK")
+	if scanName == "" && os.Getenv("ASSAY_NETWORK") != "" {
+		scanName = os.Getenv("ASSAY_NETWORK")
+		fmt.Fprintln(os.Stderr, "ASSAY_NETWORK is deprecated for serve; use ASSAY_SCAN_NETWORK or -network")
+	}
+	network := networkFlag(fs, scanName)
 	cache := cacheFlags(fs)
 	addr := fs.String("addr", ":8080", "listen address")
 	historyPath := fs.String("history", "",
@@ -969,6 +1047,18 @@ func runServe(args []string, log *slog.Logger) error {
 		"path to asset list file (one CODE-ISSUER per line, or attested.json format) for scheduled observation")
 	observeInterval := fs.Duration("observe-interval", 6*time.Hour,
 		"interval between scheduled scans of the asset list")
+	scanRateDefault, scanRateEnvErr := envFloat64("ASSAY_SCAN_RATE", 0)
+	scanBurstDefault, scanBurstEnvErr := envInt("ASSAY_SCAN_BURST", defaultScanBurst)
+	exposureRateDefault, exposureRateEnvErr := envFloat64("ASSAY_EXPOSURE_RATE", api.DefaultExposureRate)
+	exposureBurstDefault, exposureBurstEnvErr := envInt("ASSAY_EXPOSURE_BURST", api.DefaultExposureBurst)
+	scanRate := fs.Float64("scan-rate", scanRateDefault,
+		"per-client /api/v1/scan refill rate in requests per second (0 disables; env ASSAY_SCAN_RATE)")
+	scanBurst := fs.Int("scan-burst", scanBurstDefault,
+		"per-client /api/v1/scan burst size when -scan-rate > 0 (env ASSAY_SCAN_BURST)")
+	exposureRate := fs.Float64("exposure-rate", exposureRateDefault,
+		"per-client /api/v1/exposure refill rate in requests per second (env ASSAY_EXPOSURE_RATE)")
+	exposureBurst := fs.Int("exposure-burst", exposureBurstDefault,
+		"per-client /api/v1/exposure burst size (env ASSAY_EXPOSURE_BURST)")
 	trustedProxies := fs.String("trusted-proxies", "",
 		"comma-separated CIDRs of trusted reverse proxies whose X-Forwarded-For headers are trusted")
 	attestedPath := fs.String("attested", "",
@@ -978,6 +1068,25 @@ func runServe(args []string, log *slog.Logger) error {
 	stalenessWindow := fs.Duration("staleness-window", 0,
 		"age after which an attestation in the -attested set counts as stale; 0 uses the file's cadence")
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	flagSet := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { flagSet[f.Name] = true })
+	if !flagSet["scan-rate"] && scanRateEnvErr != nil {
+		return scanRateEnvErr
+	}
+	if !flagSet["scan-burst"] && scanBurstEnvErr != nil {
+		return scanBurstEnvErr
+	}
+	if !flagSet["exposure-rate"] && exposureRateEnvErr != nil {
+		return exposureRateEnvErr
+	}
+	if !flagSet["exposure-burst"] && exposureBurstEnvErr != nil {
+		return exposureBurstEnvErr
+	}
+	scanBurstExplicit := flagSet["scan-burst"] || strings.TrimSpace(os.Getenv("ASSAY_SCAN_BURST")) != ""
+	limits, err := buildServeRateLimits(*scanRate, *scanBurst, scanBurstExplicit, *exposureRate, *exposureBurst)
+	if err != nil {
 		return err
 	}
 	if *historyRetention < 1 {
@@ -1000,6 +1109,8 @@ func runServe(args []string, log *slog.Logger) error {
 	// serves consults the same configured lists, attributed the same way, and
 	// records them in the observation history like any other evidence.
 	srv := api.NewServer(log)
+	srv.ScanLimiter = limits.scanLimiter
+	srv.ExposureLimiter = limits.exposureLimiter
 	if *trustedProxies != "" {
 		proxies, err := api.ParseTrustedProxies(*trustedProxies)
 		if err != nil {
@@ -1044,7 +1155,7 @@ func runServe(args []string, log *slog.Logger) error {
 	// Shutdown returns promptly instead of hitting its ten-second deadline.
 	httpSrv.RegisterOnShutdown(srv.Shutdown)
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(parentCtx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	// Start scheduled observation if configured.
@@ -1060,7 +1171,8 @@ func runServe(args []string, log *slog.Logger) error {
 	errChan := make(chan error, 1)
 	go func() {
 		log.Info("assay listening", "addr", *addr, "history", *historyPath,
-			"network", srv.Scanner.Network, "horizon", srv.Scanner.Horizon.BaseURL)
+			"network", srv.Scanner.Network, "horizon", srv.Scanner.Horizon.BaseURL,
+			"scan_limit", limits.scanSummary, "exposure_limit", limits.exposureSummary)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errChan <- err
 		}
