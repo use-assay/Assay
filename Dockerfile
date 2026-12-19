@@ -2,7 +2,7 @@
 
 # Build stage. The toolchain is pinned to go.mod's version so the image and CI
 # compile with the same Go release.
-FROM golang:1.26.12-bookworm AS build
+FROM golang:1.27-bookworm AS build
 
 WORKDIR /src
 

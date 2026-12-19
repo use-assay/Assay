@@ -117,10 +117,11 @@ timestamp that contributed to it. That header is data age, not the RFC 9111
 
 ## Before exposing it to anyone
 
-The server has no authentication, no TLS termination, and no global per-client
-rate limit (only `/api/v1/exposure` is bounded). It is intended for local use,
-CI, and a reverse proxy that supplies those controls. A public instance would
-change the threat model; the prerequisites and the current decision are in
+The server has no authentication and no TLS termination, and `/api/v1/scan` has
+no per-client rate limit unless `-scan-rate` is set (only `/api/v1/exposure` is
+bounded by default). It is intended for local use, CI, and a reverse proxy that
+supplies TLS and outer controls. A public instance would change the threat
+model; the prerequisites and the current decision are in
 [public-instance.md](public-instance.md).
 
 ## Operating `assay serve`
@@ -145,8 +146,12 @@ same set. [cli.md](cli.md) carries the usage text verbatim.
 | `-horizon URL` | `$ASSAY_HORIZON_URL`, else the SDF Horizon for the network | Horizon base URL to read. The flag overrides `ASSAY_HORIZON_URL`. |
 | `-history PATH` | empty | Observation history log (JSON Lines). Empty keeps history **in memory only**: it is lost on restart. See [State](#state-the-history-log). |
 | `-history-retention N` | `256` | Observations kept per asset (minimum 1). |
-| `-observe FILE` | empty | Asset list (one `CODE-ISSUER` per line, `#` comments) to scan on a schedule, recording each result in history. |
+| `-observe FILE` | empty | Asset list to scan on a schedule, recording each result in history. Accepts plain text (one `CODE-ISSUER` per line, `#` comments) or the [`attested.json`](../attested.json) format. |
 | `-observe-interval D` | `6h` | Interval between scheduled scans of `-observe`. The first round runs at startup. |
+| `-scan-rate RPS` | `0` (off; `$ASSAY_SCAN_RATE`) | Per-client refill rate for `GET /api/v1/scan` in requests per second. `0` leaves scan rate limiting off. |
+| `-scan-burst N` | `10` (`$ASSAY_SCAN_BURST`) | Per-client burst size for `GET /api/v1/scan` when `-scan-rate` is enabled (minimum 1). Refused when `-scan-rate` is `0`. |
+| `-exposure-rate RPS` | `1` (`$ASSAY_EXPOSURE_RATE`) | Per-client refill rate for `GET /api/v1/exposure` in requests per second (must be `> 0`). |
+| `-exposure-burst N` | `5` (`$ASSAY_EXPOSURE_BURST`) | Per-client burst size for `GET /api/v1/exposure` (minimum 1). |
 | `-trusted-proxies CIDR[,CIDR...]` | empty | Peers whose `X-Forwarded-For` is trusted when keying rate limits. Required behind a proxy; see [Reverse proxy](#reverse-proxy). |
 | `-attested FILE` | empty | Attested-set file in the [`attested.json`](../attested.json) format. `/readyz` then reports the registry's freshness for that set. |
 | `-registry-rpc URL` | `$ASSAY_RPC_URL`, else `https://soroban-testnet.stellar.org` | Soroban RPC that `-attested` reads `get_safety` through. |
@@ -154,6 +159,7 @@ same set. [cli.md](cli.md) carries the usage text verbatim.
 | `-asset-lists URL[,URL...]` | none | SEP-0042 asset lists consumed as a curation source ([asset-lists.md](asset-lists.md)). |
 | `-cache-directory-ttl D` | `20s` | How long a StellarExpert directory answer is reused ([caching.md](caching.md)). |
 | `-cache-blocklist-ttl D` | `20s` | How long a StellarExpert blocklist answer is reused. |
+| `-cache-asset-ttl D` | `20s` | How long a StellarExpert asset metadata answer is reused. |
 | `-no-cache` | off | Re-fetch curated sources and asset lists on every scan. |
 
 Fixed behaviour, not configurable by flag:
@@ -274,15 +280,20 @@ on the loopback address.
 
 ### Rate limits
 
-- **`/api/v1/exposure`** is always rate limited per client: a burst of 5, then
-  1 request per second. One request runs a full scan per trustline on the
-  account, which is why. Excess requests get `429` with `Retry-After`.
+- **`/api/v1/exposure`** is always rate limited per client: by default a burst
+  of 5, then 1 request per second, tunable via `-exposure-rate` and
+  `-exposure-burst` (or `ASSAY_EXPOSURE_RATE` and `ASSAY_EXPOSURE_BURST`). One
+  request runs a full scan per trustline on the account, which is why it cannot
+  be turned off. Excess requests get `429` with `Retry-After`.
 - **`/api/v1/events`** accepts at most 100 concurrent SSE connections per
   instance; the 101st gets `429`.
-- **`/api/v1/scan`** is not rate limited by `assay serve`. Each request makes
-  live calls to Horizon and the consumed sources, so on a public instance put
-  a per-client limit on it at the proxy (below), or upstream providers will
-  rate-limit *you*.
+- **`/api/v1/scan`** is off by default (`scan_limit=off` in the startup log) so
+  local and CI runs need no tuning. Pass `-scan-rate` and `-scan-burst` (or set
+  `ASSAY_SCAN_RATE` and `ASSAY_SCAN_BURST`), for example
+  `assay serve -scan-rate 5 -scan-burst 10`, to enforce a per-client token
+  bucket that answers excess requests with `429` and `Retry-After` before making
+  upstream calls. Startup logs print both `scan_limit` and `exposure_limit`.
+  You can also enforce an outer limit at the reverse proxy (below).
 
 Limits are keyed on the client address. Behind a proxy that is the proxy's
 address — every client sharing one bucket — unless `-trusted-proxies` names the
@@ -376,7 +387,7 @@ outbound HTTPS, which the unit allows.
 ### Checklist for a public instance
 
 - [ ] `-addr` on loopback, TLS at a proxy, `-trusted-proxies` naming it.
-- [ ] A per-client limit on `/api/v1/scan` at the proxy.
+- [ ] A per-client limit on `/api/v1/scan` (`-scan-rate` / `-scan-burst` and/or at the proxy).
 - [ ] `/metrics` not exposed publicly.
 - [ ] `-history` on persistent storage, one writer per file, backed up.
 - [ ] Liveness on `/healthz`; a readiness policy chosen with the

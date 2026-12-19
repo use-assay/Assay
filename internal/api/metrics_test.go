@@ -133,6 +133,15 @@ assay_scan_outcomes_total{class="upstream_failure"} 1
 # TYPE assay_source_failures_total counter
 assay_source_failures_total{source="custom\\source\"with\nescapes"} 1
 assay_source_failures_total{source="horizon"} 1
+# HELP assay_scheduler_last_start_age_seconds Seconds since the last scheduled observation started; -1 if none.
+# TYPE assay_scheduler_last_start_age_seconds gauge
+assay_scheduler_last_start_age_seconds -1
+# HELP assay_scheduler_last_success_age_seconds Seconds since the last successful scheduled observation; -1 if none.
+# TYPE assay_scheduler_last_success_age_seconds gauge
+assay_scheduler_last_success_age_seconds -1
+# HELP assay_scheduler_failures_total Failed scheduled observation scans.
+# TYPE assay_scheduler_failures_total counter
+assay_scheduler_failures_total 0
 `
 
 	body, err := io.ReadAll(rec.Body)
@@ -160,6 +169,15 @@ func TestMetricsPrometheusEmpty(t *testing.T) {
 # TYPE assay_scan_outcomes_total counter
 # HELP assay_source_failures_total Scans whose report recorded that source as not having answered.
 # TYPE assay_source_failures_total counter
+# HELP assay_scheduler_last_start_age_seconds Seconds since the last scheduled observation started; -1 if none.
+# TYPE assay_scheduler_last_start_age_seconds gauge
+assay_scheduler_last_start_age_seconds -1
+# HELP assay_scheduler_last_success_age_seconds Seconds since the last successful scheduled observation; -1 if none.
+# TYPE assay_scheduler_last_success_age_seconds gauge
+assay_scheduler_last_success_age_seconds -1
+# HELP assay_scheduler_failures_total Failed scheduled observation scans.
+# TYPE assay_scheduler_failures_total counter
+assay_scheduler_failures_total 0
 `
 
 	body := rec.Body.String()

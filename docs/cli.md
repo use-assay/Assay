@@ -11,7 +11,7 @@ usage:
                                   (a C... SAC address is resolved via Stellar RPC)
   assay attestation CODE-ISSUER   print the on-chain attest() arguments for one asset
   assay verify [-json] [-max-age SECS] [-differential [-rpc URL]]
-               [-registry-rpc URL] [-contract C...] [-network NETWORK] CODE-ISSUER
+               [-registry-rpc URL] [-contract C...] [-registry-network NETWORK] [-scan-network NETWORK] CODE-ISSUER
                                   compare a live scan with the on-chain attestation
                                   (with -differential, also re-read issuer flags via RPC)
   assay verify -bundle IN [-json]
@@ -20,7 +20,7 @@ usage:
                                   compare two saved reports and print what changed
   assay history [-guarantee] [-raw] [-server URL] CODE-ISSUER
                                   print the asset's observation history
-  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-network NETWORK] [-json] ASSET
+  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-registry-network NETWORK] [-json] ASSET
                                   print the registry's attest/revoke events for an asset
                                   (CODE-ISSUER or SAC address), bounded by RPC event retention
   assay verify-preimage [-version VERSION] HASH PREIMAGE
@@ -31,17 +31,21 @@ usage:
                                   serve the HTTP API and UI
   assay healthcheck [-url URL]
                                   probe a running server's /healthz endpoint
+  assay doctor [-network testnet|pubnet] [-horizon URL] [-rpc URL]
+                [-stellar-expert URL] [-timeout D]
+                                  check the runtime configuration and endpoints
   assay version                   print scanner identity, preimage encodings
                                   and build (VCS, Go) information
 
 Commands that scan also accept:
   -cache-directory-ttl D   reuse a curated directory answer for D (0 disables)
   -cache-blocklist-ttl D   reuse a blocklist answer for D (0 disables)
+  -cache-asset-ttl D       reuse an asset metadata answer for D (0 disables)
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
-  -network NAME            pubnet (default) or testnet; picks the SDF Horizon
-                           for that network. serve also reads env ASSAY_NETWORK
+  -network NAME            pubnet (default), testnet or a passphrase with a Horizon URL
+                           serve also reads ASSAY_SCAN_NETWORK (formerly ASSAY_NETWORK)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -75,13 +79,19 @@ The history command additionally accepts:
 The verify command additionally accepts:
   -registry-rpc URL       Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)
   -contract ID            registry contract id (env ASSAY_CONTRACT_ID)
-  -network NAME           network used to derive the SAC id (env ASSAY_NETWORK)
+  -scan-network NAME      live Horizon scan network (env ASSAY_SCAN_NETWORK)
+  -registry-network NAME  registry SAC network (env ASSAY_REGISTRY_NETWORK)
+  -network NAME           legacy alias for -registry-network
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
-  -observe FILE           path to asset list file for scheduled observation
+  -observe FILE           path to asset list file (text lines or attested.json) for scheduled observation
   -observe-interval DURATION
                           interval between scheduled scans (default 6h)
+  -scan-rate RPS          per-client /api/v1/scan refill rate in requests/s (default 0: off; env ASSAY_SCAN_RATE)
+  -scan-burst N           per-client /api/v1/scan burst size when -scan-rate > 0 (default 10; env ASSAY_SCAN_BURST)
+  -exposure-rate RPS      per-client /api/v1/exposure refill rate in requests/s (default 1; env ASSAY_EXPOSURE_RATE)
+  -exposure-burst N       per-client /api/v1/exposure burst size (default 5; env ASSAY_EXPOSURE_BURST)
   -trusted-proxies CIDR[,CIDR...]
                           trusted reverse proxy CIDRs for rate limiting
   -attested FILE          attested-set file (attested.json format); /readyz
@@ -145,8 +155,35 @@ network. Any other Horizon host is taken to be pubnet, so pass `-network
 testnet` with a private testnet Horizon. A `-network` that contradicts an SDF
 Horizon URL is refused at startup.
 
-Only `serve` reads `ASSAY_NETWORK` as the network to scan. For `verify` and
-`registry-history` the same variable names the registry's network.
+Use `ASSAY_SCAN_NETWORK` for `serve` and `verify`. For one release, `serve`
+still accepts `ASSAY_NETWORK` as a fallback. On `verify` and `registry-history`
+that old variable selects the registry SAC network and prints a deprecation
+warning. Migrate it to `ASSAY_REGISTRY_NETWORK`. Flags override environment
+settings. A registry network never changes the live Horizon scan.
+
+For example, to compare pubnet facts with the registry deployed on testnet:
+
+```sh
+./assay verify -scan-network pubnet -registry-network testnet CODE-ISSUER
+./assay registry-history -registry-network testnet CODE-ISSUER
+```
+
+History reads events only. Set `-registry-rpc` and `-contract` for another
+deployment. The registry network determines the SAC lookup key.
+
+### Standalone Quickstart
+
+With Quickstart running in standalone mode, replace CODE-ISSUER with a
+classic asset created on that ledger. Use the exact passphrase from the
+Horizon root. Custom networks require an explicit endpoint.
+
+```sh
+./assay scan -network 'Standalone Network ; February 2017' -horizon http://localhost:8000 CODE-ISSUER
+```
+
+A missing or mismatched root passphrase stops the scan. The evidence binds
+the full passphrase. Public reputation services and curated lists are
+inapplicable, so the reputation finding stays undetermined.
 
 One server scans one network. The history log does not record which, so do not
 reuse a `-history` file (the container's `/data` volume) across networks.
@@ -160,9 +197,9 @@ variable, which in turn overrides the public default
 that actually answered, so a report produced against a private Horizon says so.
 
 ```
-./assay scan -horizon https://horizon.example.org CODE-ISSUER
-./assay attestation -horizon https://horizon.example.org CODE-ISSUER
-./assay serve -addr :8080 -horizon https://horizon.example.org
+./assay scan -network pubnet -horizon https://horizon.example.org CODE-ISSUER
+./assay attestation -network pubnet -horizon https://horizon.example.org CODE-ISSUER
+./assay serve -addr :8080 -network pubnet -horizon https://horizon.example.org
 ```
 
 ## assay scan
@@ -187,6 +224,26 @@ Every command that takes an asset — `scan`, `attestation`, `history`,
 `verify` — refuses it the same way, so the native asset can never be scanned
 or attested from the CLI. A credit asset whose code merely happens to be XLM
 (`XLM-G…`) is scanned as the ordinary asset it is.
+
+### Scanning many assets with `-from`
+
+`assay scan -from PATH` (or `-from -` for stdin) reads one asset per line,
+skips blank lines and `#` comments, and scans up to `-parallel N` assets at a
+time (default 2, maximum 8), sharing one scanner so the reputation cache warms
+across assets. Output is NDJSON in the same order as the input:
+
+```
+{"asset":"USDC-G…","report":{…}}
+{"asset":"AQUA-G…","error":"…","exit_code":5}
+```
+
+A malformed line is reported in its own object with `exit_code: 2` and does not
+abort the run. The process exit code is 0 when every line succeeded, otherwise
+the most severe class seen, using this precedence (highest first):
+`5` undetermined, `4` upstream unavailable, `3` not found, `2` usage/malformed
+line, `1` generic failure. `-record` works with `-from` and writes all
+upstream responses into the one directory. `-from` cannot be combined with a
+positional asset.
 
 ## assay attestation
 
@@ -271,16 +328,18 @@ Flags:
 - `-registry-rpc URL` — Soroban RPC endpoint for the registry (default: SDF testnet,
   env `ASSAY_RPC_URL`).
 - `-contract ID` — registry contract ID (default: live deployment, env `ASSAY_CONTRACT_ID`).
-- `-network NAME` — network used to derive the SAC ID (default: `testnet`, env `ASSAY_NETWORK`).
+- `-scan-network NAME` chooses the live scan network (env `ASSAY_SCAN_NETWORK`).
+- `-registry-network NAME` derives the registry SAC ID (env `ASSAY_REGISTRY_NETWORK`, default `testnet`). The old `-network` flag remains an alias.
 
 Every command that scans also reads the asset's Stellar Asset Contract admin when
 an RPC endpoint is available: env `ASSAY_SAC_ADMIN_RPC_URL`. A testnet scan
 defaults to the SDF testnet endpoint; a pubnet scan skips the read unless the
 variable is set, because there is no pubnet RPC endpoint this project treats as
-authoritative. The admin is evidence only and never changes severity; see
+authoritative. The `sac_admin` entry in `sources` distinguishes an answered
+read from a failed or skipped one and gives the reason when missing. The admin is evidence only and never changes severity; see
 [the severity model](severity-model.md#the-sac-admin-is-evidence-not-a-severity-input).
 
-The contract and network default to `ASSAY_CONTRACT_ID` and `ASSAY_NETWORK` (or the
+The contract and network default to `ASSAY_CONTRACT_ID` and `ASSAY_REGISTRY_NETWORK` (or the
 compiled defaults: live testnet registry and testnet). The verdict classes are deliberately
 distinct, and each has its own exit code:
 
@@ -474,13 +533,14 @@ asset, for both the in-memory and the file-backed store; the default is 256 and
 policy is in [history.md](history.md).
 
 **Rate limiting.** `GET /api/v1/exposure` is always rate-limited (default: 5
-requests burst, 1 per second per client address) because one request fans out
-to a full scan per asset; a refused request returns `429 Too Many Requests`
-with a `Retry-After` header. `GET /api/v1/scan` is **not rate-limited** by
-`assay serve`, so local and development use works without configuration. A
-public deployment must limit it at the reverse proxy to protect the shared
-Horizon and StellarExpert upstreams; [serving.md](serving.md#reverse-proxy) has
-an example.
+requests burst, 1 per second per client address, tunable with `-exposure-rate`
+and `-exposure-burst` or `ASSAY_EXPOSURE_RATE` / `ASSAY_EXPOSURE_BURST`) because
+one request fans out to a full scan per asset; a refused request returns
+`429 Too Many Requests` with a `Retry-After` header. `GET /api/v1/scan` is
+**off by default** (`-scan-rate 0`), so local and development use works without
+configuration; pass `-scan-rate` and `-scan-burst` (or `ASSAY_SCAN_RATE` /
+`ASSAY_SCAN_BURST`) to bound per-client scan traffic directly in `assay serve`
+and/or limit it at the reverse proxy ([serving.md](serving.md#rate-limits)).
 
 Behind a reverse proxy or load balancer, configure `-trusted-proxies CIDR[,CIDR...]`
 so rate limiters key on the real client IP from `X-Forwarded-For` rather than
@@ -541,6 +601,39 @@ vcs.modified:  false
   facts `go version -m` prints, reduced to the ones a verifier needs. The VCS
   fields read `unknown` when the binary carries no VCS stamp (for example a
   release built with `-buildvcs=false`).
+
+## assay doctor
+
+Checks the runtime configuration against the endpoints a scan uses and prints
+what is wrong, with a fix hint for each failure. It probes Horizon, Soroban RPC
+and StellarExpert with a short timeout and compares the network passphrases
+Horizon and Soroban RPC report against the selected network.
+
+```
+./assay doctor -network testnet
+./assay doctor -network pubnet -horizon https://horizon.stellar.org \
+  -rpc https://mainnet.sorobanrpc.com
+```
+
+Effective values come from the flags, then the environment, then the defaults
+for the selected network:
+
+| Setting | Flag | Environment | Default (testnet) |
+| --- | --- | --- | --- |
+| network | `-network` | `ASSAY_NETWORK` | `testnet` |
+| Horizon | `-horizon` | `ASSAY_HORIZON_URL` | `https://horizon-testnet.stellar.org` |
+| Soroban RPC | `-rpc` | `ASSAY_RPC_URL` | `https://soroban-testnet.stellar.org` |
+| StellarExpert | `-stellar-expert` | `ASSAY_STELLAREXPERT_URL` | `https://api.stellar.expert` |
+
+`pubnet` selects the pubnet default Horizon and RPC endpoints. The output
+lists every effective value and its source (flag, environment or default),
+then one `PASS` or `FAIL` line per endpoint. A network mismatch names both
+passphrases. Any failed check makes the command exit non-zero; an unreachable
+source is reported after `-timeout` (default 3s) instead of hanging.
+
+`make doctor` is the related local toolchain check: it compares the local
+Go, Rust, wasm target, `stellar` CLI and ShellCheck against the versions this
+repo pins, and reports `OK` or `MISMATCH` for each.
 
 ## Exit codes
 

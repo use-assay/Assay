@@ -12,6 +12,19 @@
     "reputation",
     "sep1-domain"
   ],
+  "distribution": {
+    "accounts": {
+      "authorized": 2322038,
+      "authorized_to_maintain_liabilities": 0,
+      "restricted": 0,
+      "unauthorized": 0
+    },
+    "balances": {
+      "authorized": "342262290.2209207",
+      "authorized_to_maintain_liabilities": "0.0000000",
+      "unauthorized": "0.0000000"
+    }
+  },
   "escalated": false,
   "evidence": [
     {
@@ -182,6 +195,12 @@
       "retrieved_at": "2026-08-10T00:00:00Z",
       "source": "stellar.expert/asset",
       "url": "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+    },
+    {
+      "outcome": "skipped",
+      "reason": "no Soroban RPC endpoint is configured for Public Global Stellar Network ; September 2015; the SAC admin was not read (set ASSAY_SAC_ADMIN_RPC_URL)",
+      "retrieved_at": "0001-01-01T00:00:00Z",
+      "source": "sac_admin"
     }
   ],
   "stale": false,

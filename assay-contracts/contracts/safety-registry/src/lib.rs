@@ -30,6 +30,8 @@ use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env, Vec,
 };
 
+mod decision;
+
 /// No authorization flags: the issuer has no special power over holders.
 pub const SEVERITY_CLEAR: u32 = 0;
 /// `auth_required`: the issuer controls who may open a trustline.
@@ -53,6 +55,11 @@ pub const MECH_BLOCKLISTED: u32 = 1 << 5;
 /// Mechanics that let an issuer take a balance outright. Any asset matching
 /// this mask has `severity >= SEVERITY_HIGH` by construction.
 pub const CONFISCATION_MASK: u32 = MECH_CLAWBACK_ENABLED;
+
+// The pure decision module is compiled by both the contract and the Kani
+// harnesses; these assertions keep its copies of the ABI constants in sync.
+const _: () = assert!(CONFISCATION_MASK == decision::CONFISCATION_MASK);
+const _: () = assert!(SEVERITY_HIGH == decision::SEVERITY_HIGH);
 
 /// Capability bits only: the mechanics that are issuer powers over a holder's
 /// balance (auth_required, auth_revocable, auth_clawback_enabled). Everything
@@ -509,6 +516,14 @@ pub struct SafetyRegistry;
 
 #[contractimpl]
 impl SafetyRegistry {
+    fn safety_facts(s: &Safety) -> decision::SafetyFacts {
+        decision::SafetyFacts {
+            severity: s.severity,
+            flags: s.flags,
+            attested_at: s.attested_at,
+        }
+    }
+
     /// Sets the admin permitted to write attestations.
     pub fn init(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
@@ -960,27 +975,17 @@ impl SafetyRegistry {
         let Some(safety) = Self::get_safety(env.clone(), asset) else {
             return false; // never attested: fail closed
         };
-
-        if safety.severity > max_severity {
-            return false;
-        }
-
-        // Defence in depth: attest() rejects this, but a gate must not depend
-        // on the writer having been correct.
-        if safety.flags & CONFISCATION_MASK != 0 && max_severity < SEVERITY_HIGH {
-            return false;
-        }
-
-        if max_age_secs > 0 {
-            let now = env.ledger().timestamp();
-            // saturating_sub avoids underflow if an attestation carries a
-            // timestamp ahead of the current ledger.
-            if now.saturating_sub(safety.attested_at) > max_age_secs {
-                return false;
-            }
-        }
-
-        true
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe(
+            Some(Self::safety_facts(&safety)),
+            now,
+            max_severity,
+            max_age_secs,
+        )
     }
 
     /// The mask-based fail-closed gate.
@@ -1008,19 +1013,17 @@ impl SafetyRegistry {
         let Some(safety) = Self::get_safety(env.clone(), asset) else {
             return false; // never attested: fail closed
         };
-
-        if safety.flags & forbidden_mask != 0 {
-            return false;
-        }
-
-        if max_age_secs > 0 {
-            let now = env.ledger().timestamp();
-            if now.saturating_sub(safety.attested_at) > max_age_secs {
-                return false;
-            }
-        }
-
-        true
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe_masked(
+            Some(Self::safety_facts(&safety)),
+            now,
+            forbidden_mask,
+            max_age_secs,
+        )
     }
 
     /// Reads the attestation written by a specific `attestor` for `asset`.
@@ -1181,27 +1184,40 @@ impl SafetyRegistry {
 
         let mut agg_severity = 0u32;
         let mut agg_flags = 0u32;
+        let mut latest_timestamp = 0u64;
 
         for s in responses.iter() {
             if s.severity > agg_severity {
                 agg_severity = s.severity;
             }
             agg_flags |= s.flags;
+            if s.attested_at > latest_timestamp {
+                latest_timestamp = s.attested_at;
+            }
         }
 
-        if responding_count < threshold {
-            return false;
-        }
-
-        if agg_severity > max_severity {
-            return false;
-        }
-
-        if agg_flags & CONFISCATION_MASK != 0 && max_severity < SEVERITY_HIGH {
-            return false;
-        }
-
-        true
+        let aggregate = if responding_count == 0 {
+            None
+        } else {
+            Some(decision::SafetyFacts {
+                severity: agg_severity,
+                flags: agg_flags,
+                attested_at: latest_timestamp,
+            })
+        };
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe_quorum(
+            responding_count,
+            threshold,
+            aggregate,
+            now,
+            max_severity,
+            max_age_secs,
+        )
     }
 }
 

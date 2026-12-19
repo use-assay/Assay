@@ -553,6 +553,12 @@ emitted as:
 
 - `assay_scan_outcomes_total{class="..."}`: scan results per outcome class (`complete`, `undetermined`, `not_found`, `upstream_failure`).
 - `assay_source_failures_total{source="..."}`: scans whose report recorded that source as not having answered.
+- `assay_scheduler_last_start_age_seconds`: gauge, seconds since the last scheduled observation started (`-1` if none).
+- `assay_scheduler_last_success_age_seconds`: gauge, seconds since the last successful scheduled observation (`-1` if none).
+- `assay_scheduler_failures_total`: counter, failed scheduled observation scans.
+
+The JSON body carries the same scheduler values as `scheduler_last_start_age_seconds`,
+`scheduler_last_success_age_seconds`, and `scheduler_failures`.
 
 Status codes:
 
@@ -611,6 +617,13 @@ Response:
   ```sh
   assay serve -attested attested.json -staleness-window 36h
   ```
+- `scheduler`: scheduled-observation state from `assay serve -observe FILE`.
+  Informational: it never changes `status` or the HTTP code. Fields: `status`
+  (`not_configured`, `never_succeeded`, `ok`, `failing`, or `stale` when the
+  last success is older than twice the interval), `interval_secs`, `last_start`,
+  `last_success`, `last_start_age_secs`, `last_success_age_secs`, `failures`,
+  and `last_error` (present after a failure). Ages are `-1` when the event has
+  not happened. Without `-observe`, `status` is `not_configured`.
 
 Status codes:
 

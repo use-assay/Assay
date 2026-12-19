@@ -260,11 +260,13 @@ type Scanner struct {
 //
 // Ledger lookups are deliberately NOT covered here. See NewWithOptions.
 type Options struct {
-	// ReputationDirectoryTTL and ReputationBlocklistTTL bound how long a
-	// curated StellarExpert answer may be reused, measured from the fetch that
-	// produced it. A zero TTL disables caching of that source.
+	// ReputationDirectoryTTL, ReputationBlocklistTTL and ReputationAssetTTL
+	// bound how long a curated StellarExpert answer may be reused, measured
+	// from the fetch that produced it. A zero TTL disables caching of that
+	// source.
 	ReputationDirectoryTTL time.Duration
 	ReputationBlocklistTTL time.Duration
+	ReputationAssetTTL     time.Duration
 
 	// NoReputationCache disables the reputation cache outright: every scan
 	// re-fetches both curated sources. Use it when a stale answer would be
@@ -285,6 +287,7 @@ func DefaultOptions() Options {
 	return Options{
 		ReputationDirectoryTTL: stellarexpert.DefaultDirectoryTTL,
 		ReputationBlocklistTTL: stellarexpert.DefaultBlocklistTTL,
+		ReputationAssetTTL:     stellarexpert.DefaultAssetTTL,
 		AssetListTTL:           assetlist.DefaultTTL,
 	}
 }
@@ -348,9 +351,11 @@ func expertOptions(opts Options) stellarexpert.Options {
 	o := stellarexpert.DefaultOptions()
 	o.DirectoryTTL = opts.ReputationDirectoryTTL
 	o.BlocklistTTL = opts.ReputationBlocklistTTL
+	o.AssetTTL = opts.ReputationAssetTTL
 	if opts.NoReputationCache {
 		o.DirectoryTTL = 0
 		o.BlocklistTTL = 0
+		o.AssetTTL = 0
 	}
 	return o
 }
@@ -431,6 +436,15 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 	network, err := s.resolveNetwork()
 	if err != nil {
 		return nil, err
+	}
+	private := network != horizon.PublicNet && network != horizon.TestNet
+	if private {
+		rootCtx, cancel := context.WithTimeout(ctx, s.fetchTimeout())
+		err := s.Horizon.VerifyPassphrase(rootCtx, network)
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("scan: verify private Horizon: %w", err)
+		}
 	}
 	sub := &mechanics.Subject{
 		Asset:      a,
@@ -589,9 +603,10 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 				tomlDoc = doc
 			}
 		}()
+	}
 
-		if !reputationNotApplicable {
-			blockedURL = s.Expert.BlockedDomainURL(domain)
+	if !private && !reputationNotApplicable && domain != "" {
+		blockedURL = s.Expert.BlockedDomainURL(domain)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -614,9 +629,8 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 				}
 			}()
 		}
-	}
 
-	if !reputationNotApplicable {
+	if !private && !reputationNotApplicable {
 		dirURL = s.Expert.DirectoryURL(a.Issuer)
 		wg.Add(1)
 		go func() {
@@ -684,6 +698,10 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 		sub.TomlLinked = s.Toml.ResolveLinked(ctx, tomlDoc, a.Code, a.Issuer)
 	}
 
+	if private {
+		sub.ReputationSkipped = "Public reputation sources are not applicable to this private network."
+		return sub, nil
+	}
 	if reputationNotApplicable {
 		sub.DirectoryNotApplicable = mechanics.TestnetDirectoryNotApplicable
 		sub.BlockedNotApplicable = mechanics.TestnetBlockedNotApplicable

@@ -41,13 +41,22 @@ type Entry[T any] struct {
 type Option func(*config)
 
 type config struct {
-	now func() time.Time
+	now        func() time.Time
+	maxEntries int
 }
 
 // WithClock replaces the cache's time source. It exists so expiry can be
 // exercised deterministically, without sleeping. Production uses time.Now.
 func WithClock(now func() time.Time) Option {
 	return func(c *config) { c.now = now }
+}
+
+// WithMaxEntries bounds how many entries the cache holds. A non-positive
+// bound leaves the cache unbounded. When the bound is exceeded the entry with
+// the oldest fetch time is evicted first, with ties broken by key so eviction
+// cannot depend on map iteration order.
+func WithMaxEntries(n int) Option {
+	return func(c *config) { c.maxEntries = n }
 }
 
 // Cache is a TTL cache keyed by string.
@@ -60,7 +69,8 @@ func WithClock(now func() time.Time) Option {
 // so the uncached path is the same code path as the cached one and cannot drift
 // from it.
 type Cache[T any] struct {
-	ttl time.Duration
+	ttl        time.Duration
+	maxEntries int
 
 	mu      sync.Mutex
 	entries map[string]Entry[T]
@@ -88,10 +98,11 @@ func New[T any](ttl time.Duration, opts ...Option) *Cache[T] {
 		opt(&cfg)
 	}
 	return &Cache[T]{
-		ttl:     ttl,
-		entries: make(map[string]Entry[T]),
-		flights: make(map[string]*flight[T]),
-		now:     cfg.now,
+		ttl:        ttl,
+		maxEntries: cfg.maxEntries,
+		entries:    make(map[string]Entry[T]),
+		flights:    make(map[string]*flight[T]),
+		now:        cfg.now,
 	}
 }
 
@@ -102,6 +113,15 @@ func (c *Cache[T]) TTL() time.Duration {
 		return 0
 	}
 	return c.ttl
+}
+
+// MaxEntries returns the size bound this cache enforces, or zero when it is
+// unbounded.
+func (c *Cache[T]) MaxEntries() int {
+	if c == nil {
+		return 0
+	}
+	return c.maxEntries
 }
 
 // Get returns the entry stored under key if one is present and still within its
@@ -211,6 +231,7 @@ func (c *Cache[T]) GetOrFetch(key string, fetch func() (Entry[T], error)) (Entry
 			val.FetchedAt = c.now()
 		}
 		c.entries[key] = val
+		c.evictLocked()
 		f.value = val
 	}
 	f.err = err
@@ -246,6 +267,24 @@ func (c *Cache[T]) Put(key string, e Entry[T]) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries[key] = e
+	c.evictLocked()
+}
+
+// evictLocked drops entries until the cache is within its size bound. The
+// caller holds c.mu. The entry with the oldest fetch time is dropped first,
+// and ties are broken by key so eviction is deterministic.
+func (c *Cache[T]) evictLocked() {
+	for c.maxEntries > 0 && len(c.entries) > c.maxEntries {
+		oldestKey := ""
+		var oldestAt time.Time
+		for key, e := range c.entries {
+			if oldestKey == "" || e.FetchedAt.Before(oldestAt) ||
+				(e.FetchedAt.Equal(oldestAt) && key < oldestKey) {
+				oldestKey, oldestAt = key, e.FetchedAt
+			}
+		}
+		delete(c.entries, oldestKey)
+	}
 }
 
 // Len reports how many entries the cache holds, including expired entries that

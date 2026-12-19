@@ -123,6 +123,7 @@ func (ReputationCheck) Inputs() []string {
 		"Toml",
 		"Network",
 		"ScannedAt",
+		"ReputationSkipped",
 		"Directory",
 		"DirectoryURL",
 		"DirectoryErr",
@@ -154,6 +155,13 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		Severity:   Clear,
 		Escalation: true,
 		Evidence:   []Evidence{},
+	}
+
+	if s.ReputationSkipped != "" {
+		f.Undetermined = true
+		f.UndeterminedSource = "reputation"
+		f.Reasoning = s.ReputationSkipped
+		return f, nil
 	}
 
 	var flagged []string

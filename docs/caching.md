@@ -59,8 +59,11 @@ clean bill of health. `TestExpiredNegativeIsNotServedAsAPositive` pins it.
 Within the TTL the cached negative *is* served — that is what caching means —
 but it is served with its true age, so nothing claims it was just checked.
 
-A **failure is never cached**. An outage returns an error, uncached, so recovery
-is picked up on the next lookup instead of being masked by a stored 429.
+A **failure is never cached** for the directory and blocklist. An outage returns
+an error, uncached, so recovery is picked up on the next lookup instead of being
+masked by a stored 429. The asset metadata lookup is the one exception: a failed
+asset lookup is remembered for its short TTL so a failing endpoint is not
+hammered on every scan, and is retried after the TTL expires.
 
 ## The lifetimes, and why they differ
 
@@ -68,6 +71,7 @@ is picked up on the next lookup instead of being masked by a stored 429.
 | --- | --- | --- |
 | Directory entry (SEP-0037) | 20 s | The window StellarExpert advertises (`Cache-Control: max-age=20`). Carries the `malicious`/`unsafe` tags that can escalate severity. |
 | Blocklist (`blocked-domains`) | 20 s | Same advertised window. Answers the most decisive question Assay asks, and has its own knob so a deployment can tighten it further. |
+| Asset metadata (`/explorer/{network}/asset/CODE-ISSUER`) | 20 s | Same short window, keyed by network, code and issuer. A repeated scan of the same asset within the window makes no request. |
 | SEP-0042 asset list | 5 min | Lists are large, change rarely, and are fetched once per scan that configures them. No list advertises a freshness window, so this is a documented Assay choice rather than an operator's number. |
 | Horizon asset / account / trustline | **not cached** | See below. |
 | SEP-1 stellar.toml | not cached | The document a domain's own claim lives in; it is fetched once per scan either way. |
@@ -98,6 +102,17 @@ seconds of reuse, after which the answer is re-fetched. How often directory
 tags actually change is being measured in
 [directory-churn.md](directory-churn.md). A deployment may set a
 shorter TTL, per source, or disable caching entirely with `-no-cache`.
+
+### Bounds on the asset cache
+
+The asset metadata cache is keyed by network, code and issuer, so the same
+asset on pubnet and testnet are separate entries. It is bounded to
+`stellarexpert.DefaultAssetMaxEntries` (1024 entries) and evicts the entry with
+the oldest fetch time first, with ties broken by key. The bound keeps a
+long-lived server from retaining an unbounded map when many distinct assets are
+scanned. A failed asset lookup is cached for the same 20-second TTL so a failing
+endpoint is not hammered; a successful "not listed" answer is cached like any
+other answer.
 
 ### Why asset lists get a longer window
 
@@ -166,6 +181,7 @@ default with the TTLs above, and every scanning command accepts:
 assay scan -no-cache CODE-ISSUER                     # re-fetch everything
 assay scan -cache-blocklist-ttl 5s CODE-ISSUER       # stricter safety window
 assay scan -cache-directory-ttl 0 CODE-ISSUER        # disable one source only
+assay scan -cache-asset-ttl 0 CODE-ISSUER            # disable asset metadata caching
 assay attestation -no-cache CODE-ISSUER              # freshest possible inputs
 ```
 

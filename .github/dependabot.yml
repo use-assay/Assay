@@ -1,18 +1,26 @@
 # Dependency update automation.
 
-# Decision (issue #132, recorded 2026-09-28): enable Dependabot for the three
+# Decision (issue #132, recorded 2026-09-28): enable Dependabot for the four
 # ecosystems this repository actually uses -- Go modules, Cargo (the Soroban
-# contract), and GitHub Actions -- on a weekly cadence.
+# contract), GitHub Actions, and Docker -- on a weekly cadence.
+#
+# The Dockerfile pins the Go toolchain image (golang:<go.mod version>-bookworm), so the
+# docker ecosystem is watched at the repository root as well. A Go release in
+# that image is where stdlib fixes arrive; without this entry the toolchain
+# goes stale unnoticed.
 #
 # Why weekly: Assay has one direct Go dependency and a small Cargo tree, so
 # daily PRs would be noise against a tree that changes slowly. Weekly batches
 # the review work without letting anything drift for months.
 #
-# Interaction with the merge gate: every ecosystem below touches a path that
-# scripts/merge-gate.sh owns -- go.mod and go.sum, the contract's
-# assay-contracts/Cargo.toml and assay-contracts/Cargo.lock, and the
-# .github/workflows directory for action bumps -- so Dependabot PRs are
-# automatically held for maintainer review. The gate is advisory by design --
+# Interaction with the merge gate: the gomod, cargo and github-actions
+# ecosystems below touch a path that scripts/merge-gate.sh owns -- go.mod and
+# go.sum, the contract's assay-contracts/Cargo.toml and
+# assay-contracts/Cargo.lock, and the .github/workflows directory for action
+# bumps -- so those Dependabot PRs are automatically held for maintainer
+# review. The docker ecosystem updates the Dockerfile, which is not on that
+# list; its PRs still go through the normal review and are never merged
+# unattended. The gate is advisory by design --
 # it flags, a human merges -- which is exactly the policy for automated
 # dependency PRs: they are generated unattended but can never merge
 # unattended. Unattended automated merging of dependency changes is
@@ -36,6 +44,11 @@ updates:
       interval: weekly
 
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly

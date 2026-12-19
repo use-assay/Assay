@@ -54,6 +54,10 @@ type Server struct {
 	// RegistryStaleness reads the configured attested set for /readyz. Its
 	// result is informational and does not affect scan readiness.
 	RegistryStaleness *RegistryStalenessProber
+	// Scheduler records the scheduled observation loop's last start, last
+	// success and failures. It is exposed in /readyz and /metrics; nil means
+	// scheduled observation is not configured.
+	Scheduler *SchedulerState
 	// Metrics holds the scan outcome and per-source failure counters served
 	// at GET /metrics. Nil-safe: the handlers treat a nil Metrics as
 	// "nothing counted", never as a crash.

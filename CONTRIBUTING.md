@@ -77,8 +77,8 @@ the reason to have a check at all is that it knows when that is fine.
 
 ## Development
 
-Go development requires Go 1.26.10 or later. The `go` directive in
-`go.mod` is the source of truth for the minimum version.
+Go development requires the Go version named in `go.mod` or later. The `go`
+directive in `go.mod` is the source of truth for the minimum version.
 
 ```sh
 make help     # list every target and what it does
@@ -86,6 +86,7 @@ make doctor   # compare the local toolchain with the repo's pins (read-only)
 make test     # tests with -race -shuffle=on
 make lint     # golangci-lint
 make cover    # per-package coverage table, lowest first
+make doctor   # expected Go version from go.mod vs installed Go
 make run      # start the API on :8080
 ```
 
@@ -120,29 +121,28 @@ make read   ASSET=CODE-ISSUER   # read it back with get_safety
 
 ### Go toolchain
 
-The module's Go floor lives in `go.mod` (`go 1.26.10`) and nowhere else: every
-CI job reads it with `go-version-file: go.mod`, so raising the floor raises
-every job at once. `setup-go` also exports `GOTOOLCHAIN=local`, so a job
-running below the floor fails rather than quietly downloading a newer Go.
+The module's Go floor lives in `go.mod` and nowhere else: every CI job reads it
+with `go-version-file: go.mod`, and the attest-reproducibility matrix is
+derived from it by `scripts/go-version.sh`, so raising the floor raises every
+job at once. `setup-go` also exports `GOTOOLCHAIN=local`, so a job running
+below the floor fails rather than quietly downloading a newer Go.
 
-The floor is **1.26.10** because Go 1.25 is end-of-life and `govulncheck`
-reports reachable standard-library vulnerabilities in `net/http` (GO-2026-6617
-and GO-2026-6613 among them) and in `crypto/x509` (GO-2026-6809, fixed in
-1.26.10). These are on paths Assay uses to fetch attacker-controlled
-`stellar.toml` documents and to verify TLS certificates. The floor was raised
-from `1.22` to `1.25.13` on 2026-10-06, from `1.25.13` to `1.26.9` on
-2026-10-16, and from `1.26.9` to `1.26.10` on 2026-10-21, each time as a
-deliberate commit recorded here. Raise it the same way, and verify before and
-after:
+The current floor is recorded only in `go.mod`; `make doctor` reports the
+version expected and checks the local toolchain against it. The floor was
+raised on 2026-10-06 and again on 2026-10-16 to clear reachable `net/http`
+advisories that `govulncheck` reports on older standard libraries, each time
+as a deliberate commit recorded here. Raise it the same way, and verify before
+and after:
 
 ```sh
 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
 The `attest-reproducibility` job additionally runs the `internal/attest`
-golden tests on the pin (`1.26.x`) and one newer release (`1.27.x`), because
-the preimage must be byte-identical across toolchains; a version below the
-floor could not build the module and is deliberately not in the matrix.
+golden tests on the pin (`major.minor.x` from `go.mod`) and one newer minor
+release derived from it, because the preimage must be byte-identical across
+toolchains; a version below the floor could not build the module and is
+deliberately not in the matrix.
 
 ### Dependency policy
 
@@ -150,7 +150,9 @@ No new Go or Rust dependency is added without a maintainer decision, as the
 pull request checklist says. Dependency health is checked in CI as well:
 
 - Go modules and the standard library are scanned by `govulncheck` in
-  `.github/workflows/security.yml`.
+  `.github/workflows/security.yml`, and `.github/workflows/release.yml` also
+  runs `govulncheck -mode=binary` against every built release binary (reporting
+  the embedded Go toolchain version) before publishing.
 - The contracts' `assay-contracts/Cargo.lock` is scanned by `cargo-audit` in the
   same workflow, on the weekly schedule, on pushes to `main`, and on pull
   requests that change `Cargo.lock`.
@@ -440,6 +442,12 @@ refuses anything surprising rather than guessing:
    go version -m ./assay | grep mod
    ```
 
+   Before checksumming, signing provenance or creating the GitHub release, the
+   workflow also scans every built artifact (`dist/assay` and each
+   cross-compiled binary) with `govulncheck -mode=binary`, logging the embedded
+   Go toolchain version from `go version -m` and failing the release if any
+   reachable advisory is present (#808).
+
 3. That stamp is also the scanner identity. `internal/version.Version` is read
    from the binary's build info and `attest.ScannerIdentity` is initialized
    from that variable, so for a tagged build the eval recorder's version, the
@@ -470,11 +478,47 @@ the current state of scheduled breakage.
 The mechanism is `scripts/notify-scheduled-failure.sh`, invoked by each
 workflow's last step with `GITHUB_TOKEN` (`issues: write`) and `gh` — no
 third-party action. The issue pages no one; paging and chat integrations are
-out of scope. Exercise it, against a stubbed `gh`, without touching GitHub:
+out of scope.
+
+A required workflow that cannot start reports the conclusion
+`startup_failure` and runs no jobs, so the scheduled-failure notifier cannot
+see it and PRs wait for a check that never appears (#781). A separate daily
+workflow, `Required workflow startup monitor`, runs
+`scripts/notify-startup-failure.sh` with `actions: read` and `issues: write`:
+it lists recent `pull_request` runs of the required workflow (`CI`), flags
+`startup_failure` conclusions, and opens or updates one tracking issue
+per workflow, titled `Required workflow startup failure: <workflow>` and
+labelled `startup-failure`. Repeated detection updates the same issue; once
+recent runs no longer show `startup_failure`, the notifier comments and closes
+it. Like the scheduled-failure notifier, a failed listing exits non-zero
+instead of guessing.
+
+Exercise both notifiers, against a stubbed `gh`, without touching GitHub:
 
 ```sh
 make test-notify
 ```
+
+### Changelog
+
+The changelog is how downstream users learn what to adopt. CI fails a pull
+request that changes the public surface without touching `CHANGELOG.md`. The
+check lives in `scripts/check-changelog.sh` and compares the PR against its
+merge base for these public surface paths:
+
+- `cmd/assay/main.go` — CLI commands, flags and usage text
+- `openapi.yaml` — HTTP routes and response schemas
+- `internal/mechanics/mechanics.go` — the `Report` shape consumers parse
+- `internal/api/api.go` — the HTTP API response shape
+
+A docs-only or internal-only PR passes without an entry. Add what changed for
+CLI, API and report consumers under `[Unreleased]` in `CHANGELOG.md`.
+
+If a change touches one of those files but genuinely needs no changelog entry
+(for example a refactor that does not change behavior), add the
+**`skip-changelog`** label to the PR. The CI job passes PR labels to the
+script, which reports that the check was skipped. Exercise the script offline
+with `make test-changelog`.
 
 ### Mutation testing: decision recorded
 

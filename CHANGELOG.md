@@ -129,6 +129,56 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-19 — Serve rate limiter flags, restricted trustline distribution,
+  and release binary `govulncheck`.** `assay serve` accepts `-scan-rate`,
+  `-scan-burst`, `-exposure-rate` and `-exposure-burst` (plus matching
+  `ASSAY_*` environment variables), keeping `/api/v1/scan` rate limiting off by
+  default and logging `scan_limit` and `exposure_limit` at startup (#724).
+  `internal/horizon` decodes `accounts.authorized_to_maintain_liabilities` and
+  `balances.{authorized,authorized_to_maintain_liabilities,unauthorized}` into
+  `AssetStat`, and reports expose restricted holder counts and balances under
+  `distribution` without altering severity or `evidence_hash` preimages (#766).
+  The release workflow runs `govulncheck -mode=binary` on every built artifact
+  before publishing (#808), and `cmd/assay` adds coverage for `verify-preimage`,
+  `scanAll` and `runScheduledObservation` (#727).
+
+- **2026-12-19 — Scan and registry networks.** `verify` separates
+  `-scan-network` from `-registry-network`. Registry commands accept the
+  old `ASSAY_NETWORK` for one release with a warning (#746). Scans support
+  private Horizon passphrases (#747). Reports explain skipped SAC admin
+  reads in `sources` (#744).
+
+- **2026-12-18 — `assay doctor`, startup monitor, changelog gate, one Go
+  version source.** `assay doctor` resolves the effective network, Horizon,
+  Soroban RPC and StellarExpert settings from flags and environment, probes
+  each endpoint with a short timeout, compares network passphrases, and prints
+  one line per check with a fix hint; it exits non-zero when a check fails.
+  `make doctor` checks the local toolchain against the versions the repo pins.
+  A scheduled monitor opens or updates one tracking issue when a required
+  workflow shows `startup_failure` on recent pull request runs. A CI check
+  requires a `CHANGELOG.md` entry when `cmd/assay/main.go`, `openapi.yaml`,
+  `internal/mechanics/mechanics.go` or `internal/api/api.go` changes; the
+  documented `skip-changelog` label opts out. `go.mod` is the single source of
+  the Go patch version: CI derives its attest-reproducibility matrix with
+  `scripts/go-version.sh`, and a test fails when another file repeats the
+  patch version
+  ([#778](https://github.com/use-assay/Assay/issues/778),
+  [#781](https://github.com/use-assay/Assay/issues/781),
+  [#784](https://github.com/use-assay/Assay/issues/784),
+  [#811](https://github.com/use-assay/Assay/issues/811)).
+- **2026-12-18 — asset cache, observe formats, scheduler state.** StellarExpert
+  asset metadata is cached for 20 s by network, code and issuer, with a
+  1024-entry bound (`-cache-asset-ttl`); `-observe` accepts `attested.json` as
+  well as plain-text asset lists; `/readyz` and `/metrics` expose scheduled
+  observation state and failures
+  ([#770](https://github.com/use-assay/Assay/issues/770)–[#773](https://github.com/use-assay/Assay/issues/773)).
+- **2026-12-18 — UI in French and Spanish.** The web UI at `/` reads every
+  string from a per-language catalog (`en`, `fr`, `es`) that follows the
+  translated glossaries in `docs/i18n/`. It picks the language from `?lang=`,
+  then the browser's languages, and a switcher persists the choice in
+  `?lang=`. API values (severity, accountability, state) are unchanged and
+  untranslated, and so is the JSON API
+  ([#620](https://github.com/use-assay/Assay/issues/620)).
 - **2026-12-17 — contract holders.** `holder=` on `GET /api/v1/scan` accepts
   a `C…` contract. Its balance entry in the asset's Stellar Asset Contract is
   read over Stellar RPC and reported with the trustline reasoning, attributed

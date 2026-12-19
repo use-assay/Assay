@@ -123,6 +123,7 @@ type metadata struct {
 	SchemaVersion int    `json:"schema_version"`
 	Subject       string `json:"subject"`
 	Why           string `json:"why"`
+	Review        string `json:"review,omitempty"`
 	// Network is optional and defaults to "pubnet" (#751). Any other value
 	// than "pubnet" or "testnet" is rejected rather than treated as pubnet.
 	Network  string      `json:"network,omitempty"`
@@ -182,6 +183,10 @@ type expectedCheck struct {
 func Corpus(fixturesDir string) ([]Label, error) {
 	labels := make([]Label, 0, len(subjectDirs))
 	for _, dir := range subjectDirs {
+		if reviewRequired(fixturesDir, dir) {
+			fmt.Fprintf(os.Stderr, "eval: skipping subject %s: metadata review is required before it enters the corpus\n", dir)
+			continue
+		}
 		l, err := loadLabel(fixturesDir, dir)
 		if err != nil {
 			return nil, err
@@ -353,4 +358,19 @@ func checkFiles(base string, files []fileEntry) error {
 		}
 	}
 	return nil
+}
+
+// reviewRequired reports whether a subject's metadata is a conversion
+// skeleton marked review: "required". Such a subject is excluded from the
+// corpus until a human labels it, with a clear message on stderr.
+func reviewRequired(fixturesDir, dir string) bool {
+	b, err := os.ReadFile(filepath.Join(fixturesDir, dir, "metadata.json"))
+	if err != nil {
+		return false
+	}
+	var m metadata
+	if json.Unmarshal(b, &m) != nil {
+		return false
+	}
+	return m.Review == "required"
 }

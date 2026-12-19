@@ -634,11 +634,31 @@ export interface components {
              * @enum {string}
              */
             outcome: "answered" | "not_listed" | "failed" | "skipped";
+            /** @description Explanation for a skipped or failed source, when available. */
+            reason?: string;
             /**
              * Format: date-time
              * @description When the source answered or when the attempt was made for a failed fetch. Zero for skipped sources.
              */
             retrieved_at?: string;
+        };
+        /** @description Horizon /assets trustline holder counts across authorization states. restricted is authorized_to_maintain_liabilities + unauthorized. */
+        DistributionAccounts: {
+            authorized: number;
+            authorized_to_maintain_liabilities: number;
+            unauthorized: number;
+            restricted: number;
+        };
+        /** @description Horizon /assets balance totals across authorization states, rendered as the exact decimal strings Horizon returns. */
+        DistributionBalances: {
+            authorized: string;
+            authorized_to_maintain_liabilities: string;
+            unauthorized: string;
+        };
+        /** @description Horizon /assets trustline holder counts and balance totals across authorization states (#766). JSON-only report metadata outside the evidence preimage. */
+        Distribution: {
+            accounts: components["schemas"]["DistributionAccounts"];
+            balances: components["schemas"]["DistributionBalances"];
         };
         /** @description Upstream Date header diagnostic. It does not change observation timestamps and is excluded from evidence_hash. */
         ClockSkew: {
@@ -713,6 +733,7 @@ export interface components {
             mechanics: string[];
             findings: components["schemas"]["Finding"][];
             evidence: components["schemas"]["Evidence"][];
+            distribution?: components["schemas"]["Distribution"];
             /** @description Per-source outcome summary: each data source consulted during the scan, with its outcome (answered, not_listed, failed, skipped) and retrieval time. JSON-only, outside the evidence preimage. Omitted when no checks ran. */
             sources?: components["schemas"]["SourceOutcome"][];
             /** @description Present only when an upstream Date header exceeds the local clock-skew threshold. */
@@ -868,6 +889,20 @@ export interface components {
                     age_secs: number;
                 };
             };
+            /** @description Informational scheduled-observation state; does not affect readiness status. Configured by `assay serve -observe FILE`. */
+            scheduler?: {
+                /** @enum {string} */
+                status: "not_configured" | "never_succeeded" | "ok" | "failing" | "stale";
+                interval_secs: number;
+                /** Format: date-time */
+                last_start?: string;
+                /** Format: date-time */
+                last_success?: string;
+                last_start_age_secs: number;
+                last_success_age_secs: number;
+                failures: number;
+                last_error?: string;
+            };
         };
         UpstreamStatus: {
             name: string;
@@ -900,6 +935,12 @@ export interface components {
             source_latency_bucket_counts?: {
                 [key: string]: number[];
             };
+            /** @description Seconds since the last scheduled observation started; -1 if none. */
+            scheduler_last_start_age_seconds?: number;
+            /** @description Seconds since the last successful scheduled observation; -1 if none. */
+            scheduler_last_success_age_seconds?: number;
+            /** @description Cumulative count of failed scheduled scans. */
+            scheduler_failures?: number;
         };
     };
     responses: {

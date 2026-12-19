@@ -560,12 +560,55 @@ components:
             answered: source returned data. not_listed: source answered but
             had no entry for this asset. failed: fetch or parse error.
             skipped: source was not consulted (e.g. no home_domain).
+        reason:
+          type: string
+          description: Explanation for a skipped or failed source, when available.
         retrieved_at:
           type: string
           format: date-time
           description: >-
             When the source answered or when the attempt was made for a
             failed fetch. Zero for skipped sources.
+    DistributionAccounts:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts across authorization states.
+        restricted is authorized_to_maintain_liabilities + unauthorized.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized, restricted]
+      properties:
+        authorized:
+          type: integer
+        authorized_to_maintain_liabilities:
+          type: integer
+        unauthorized:
+          type: integer
+        restricted:
+          type: integer
+    DistributionBalances:
+      type: object
+      description: >-
+        Horizon /assets balance totals across authorization states, rendered as
+        the exact decimal strings Horizon returns.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized]
+      properties:
+        authorized:
+          type: string
+        authorized_to_maintain_liabilities:
+          type: string
+        unauthorized:
+          type: string
+    Distribution:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts and balance totals across
+        authorization states (#766). JSON-only report metadata outside the
+        evidence preimage.
+      required: [accounts, balances]
+      properties:
+        accounts:
+          $ref: '#/components/schemas/DistributionAccounts'
+        balances:
+          $ref: '#/components/schemas/DistributionBalances'
     ClockSkew:
       type: object
       description: >-
@@ -728,6 +771,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Evidence'
+        distribution:
+          $ref: '#/components/schemas/Distribution'
         sources:
           type: array
           description: >-
@@ -1042,6 +1087,32 @@ components:
                   format: date-time
                 age_secs:
                   type: integer
+        scheduler:
+          type: object
+          description: >-
+            Informational scheduled-observation state; does not affect readiness
+            status. Configured by `assay serve -observe FILE`.
+          required: [status, interval_secs, last_start_age_secs, last_success_age_secs, failures]
+          properties:
+            status:
+              type: string
+              enum: [not_configured, never_succeeded, ok, failing, stale]
+            interval_secs:
+              type: integer
+            last_start:
+              type: string
+              format: date-time
+            last_success:
+              type: string
+              format: date-time
+            last_start_age_secs:
+              type: integer
+            last_success_age_secs:
+              type: integer
+            failures:
+              type: integer
+            last_error:
+              type: string
     UpstreamStatus:
       type: object
       required: [name, kind, reachable, probe_url]
@@ -1104,3 +1175,12 @@ components:
             0.1, 0.5, 1, 2, 5, 10, 30. A fetch lasting exactly
             BucketEdges[i] seconds is counted in bucket i. Fetches longer
             than the longest bucket edge are counted in the last bucket.
+        scheduler_last_start_age_seconds:
+          type: integer
+          description: Seconds since the last scheduled observation started; -1 if none.
+        scheduler_last_success_age_seconds:
+          type: integer
+          description: Seconds since the last successful scheduled observation; -1 if none.
+        scheduler_failures:
+          type: integer
+          description: Cumulative count of failed scheduled scans.

@@ -322,7 +322,9 @@ it, and the recipient never had a trustline for the issuer to reach. This is a
 statement about the reach of a capability Assay already reports, not a new
 capability and not a new severity input — an asset's severity is unchanged by
 this paragraph. Severity is still derived from the issuer's authorization
-flags and nothing else.
+flags and nothing else. How freeze and clawback reach liquidity-pool shares
+and claimable balances, demonstrated on testnet, is in
+[indirect exposure](indirect-exposure.md).
 
 **That a `clear` asset is safe.** It means the *issuer* has no special power.
 The asset can still be worthless, a rug pull by another mechanism, or an
