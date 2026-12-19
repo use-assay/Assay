@@ -83,7 +83,7 @@ func registryNetworkFlags(fs *flag.FlagSet, stderr io.Writer) *string {
 		name = "testnet"
 		if old := os.Getenv("ASSAY_NETWORK"); old != "" {
 			name = old
-			fmt.Fprintln(stderr, "ASSAY_NETWORK is deprecated for registry reads; use ASSAY_REGISTRY_NETWORK or -registry-network")
+			_, _ = fmt.Fprintln(stderr, "ASSAY_NETWORK is deprecated for registry reads; use ASSAY_REGISTRY_NETWORK or -registry-network")
 		}
 	}
 	fs.StringVar(&name, "network", name, "legacy alias for -registry-network")
