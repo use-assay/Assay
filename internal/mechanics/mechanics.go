@@ -348,6 +348,9 @@ type Subject struct {
 	// that ran it and found nothing.
 	BlockedSkipped string
 
+	// ReputationSkipped records why public reputation providers do not apply.
+	ReputationSkipped string
+
 	// ExpertAsset is StellarExpert's asset-level metadata (supply, trustline
 	// counters and the published rating) when it could be retrieved.
 	// ExpertAssetErr records why it could not, and ExpertAssetURL attributes
@@ -507,6 +510,8 @@ type SourceOutcome struct {
 	//   failed     – the fetch or parse failed; details are in Evidence.
 	//   skipped    – the source was not consulted (e.g. no home_domain).
 	Outcome string `json:"outcome"`
+	// Reason explains why an optional source was skipped or failed.
+	Reason string `json:"reason,omitempty"`
 	// RetrievedAt is when the source answered or when the attempt was made
 	// for a failed fetch. Zero for skipped sources.
 	RetrievedAt CanonicalTime `json:"retrieved_at,omitempty"`
@@ -1005,6 +1010,29 @@ func sourcesFromSubject(s *Subject) []SourceOutcome {
 		Outcome:     tomlOutcome,
 		RetrievedAt: tomlAt,
 	})
+
+	// Admin reads are optional evidence. An absent endpoint is not a clean read.
+	if s.SACAdminSkipped != "" || s.SACAdminErr != "" || s.SACAdmin != "" {
+		admin := SourceOutcome{Source: "sac_admin", URL: s.SACAdminURL}
+		switch {
+		case s.SACAdminSkipped != "":
+			admin.Outcome, admin.Reason = "skipped", s.SACAdminSkipped
+		case s.SACAdminErr != "":
+			admin.Outcome, admin.Reason = "failed", s.SACAdminErr
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminAttemptedAt)
+		default:
+			admin.Outcome = "answered"
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminFetchedAt)
+		}
+		out = append(out, admin)
+	}
+
+	if s.ReputationSkipped != "" {
+		for _, source := range []string{"stellar.expert/directory", "stellar.expert/blocked-domains", "stellar.expert/asset"} {
+			out = append(out, SourceOutcome{Source: source, Outcome: "skipped", Reason: s.ReputationSkipped})
+		}
+		return out
+	}
 
 	// stellar.expert/directory
 	dirOutcome := "failed"

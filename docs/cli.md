@@ -11,7 +11,7 @@ usage:
                                   (a C... SAC address is resolved via Stellar RPC)
   assay attestation CODE-ISSUER   print the on-chain attest() arguments for one asset
   assay verify [-json] [-max-age SECS] [-differential [-rpc URL]]
-               [-registry-rpc URL] [-contract C...] [-network NETWORK] CODE-ISSUER
+               [-registry-rpc URL] [-contract C...] [-registry-network NETWORK] [-scan-network NETWORK] CODE-ISSUER
                                   compare a live scan with the on-chain attestation
                                   (with -differential, also re-read issuer flags via RPC)
   assay verify -bundle IN [-json]
@@ -20,7 +20,7 @@ usage:
                                   compare two saved reports and print what changed
   assay history [-guarantee] [-raw] [-server URL] CODE-ISSUER
                                   print the asset's observation history
-  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-network NETWORK] [-json] ASSET
+  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-registry-network NETWORK] [-json] ASSET
                                   print the registry's attest/revoke events for an asset
                                   (CODE-ISSUER or SAC address), bounded by RPC event retention
   assay verify-preimage [-version VERSION] HASH PREIMAGE
@@ -44,8 +44,8 @@ Commands that scan also accept:
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
-  -network NAME            pubnet (default) or testnet; picks the SDF Horizon
-                           for that network. serve also reads env ASSAY_NETWORK
+  -network NAME            pubnet (default), testnet or a passphrase with a Horizon URL
+                           serve also reads ASSAY_SCAN_NETWORK (formerly ASSAY_NETWORK)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -79,7 +79,9 @@ The history command additionally accepts:
 The verify command additionally accepts:
   -registry-rpc URL       Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)
   -contract ID            registry contract id (env ASSAY_CONTRACT_ID)
-  -network NAME           network used to derive the SAC id (env ASSAY_NETWORK)
+  -scan-network NAME      live Horizon scan network (env ASSAY_SCAN_NETWORK)
+  -registry-network NAME  registry SAC network (env ASSAY_REGISTRY_NETWORK)
+  -network NAME           legacy alias for -registry-network
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
@@ -149,8 +151,35 @@ network. Any other Horizon host is taken to be pubnet, so pass `-network
 testnet` with a private testnet Horizon. A `-network` that contradicts an SDF
 Horizon URL is refused at startup.
 
-Only `serve` reads `ASSAY_NETWORK` as the network to scan. For `verify` and
-`registry-history` the same variable names the registry's network.
+Use `ASSAY_SCAN_NETWORK` for `serve` and `verify`. For one release, `serve`
+still accepts `ASSAY_NETWORK` as a fallback. On `verify` and `registry-history`
+that old variable selects the registry SAC network and prints a deprecation
+warning. Migrate it to `ASSAY_REGISTRY_NETWORK`. Flags override environment
+settings. A registry network never changes the live Horizon scan.
+
+For example, to compare pubnet facts with the registry deployed on testnet:
+
+```sh
+./assay verify -scan-network pubnet -registry-network testnet CODE-ISSUER
+./assay registry-history -registry-network testnet CODE-ISSUER
+```
+
+History reads events only. Set `-registry-rpc` and `-contract` for another
+deployment. The registry network determines the SAC lookup key.
+
+### Standalone Quickstart
+
+With Quickstart running in standalone mode, replace CODE-ISSUER with a
+classic asset created on that ledger. Use the exact passphrase from the
+Horizon root. Custom networks require an explicit endpoint.
+
+```sh
+./assay scan -network 'Standalone Network ; February 2017' -horizon http://localhost:8000 CODE-ISSUER
+```
+
+A missing or mismatched root passphrase stops the scan. The evidence binds
+the full passphrase. Public reputation services and curated lists are
+inapplicable, so the reputation finding stays undetermined.
 
 One server scans one network. The history log does not record which, so do not
 reuse a `-history` file (the container's `/data` volume) across networks.
@@ -164,9 +193,9 @@ variable, which in turn overrides the public default
 that actually answered, so a report produced against a private Horizon says so.
 
 ```
-./assay scan -horizon https://horizon.example.org CODE-ISSUER
-./assay attestation -horizon https://horizon.example.org CODE-ISSUER
-./assay serve -addr :8080 -horizon https://horizon.example.org
+./assay scan -network pubnet -horizon https://horizon.example.org CODE-ISSUER
+./assay attestation -network pubnet -horizon https://horizon.example.org CODE-ISSUER
+./assay serve -addr :8080 -network pubnet -horizon https://horizon.example.org
 ```
 
 ## assay scan
@@ -295,16 +324,18 @@ Flags:
 - `-registry-rpc URL` — Soroban RPC endpoint for the registry (default: SDF testnet,
   env `ASSAY_RPC_URL`).
 - `-contract ID` — registry contract ID (default: live deployment, env `ASSAY_CONTRACT_ID`).
-- `-network NAME` — network used to derive the SAC ID (default: `testnet`, env `ASSAY_NETWORK`).
+- `-scan-network NAME` chooses the live scan network (env `ASSAY_SCAN_NETWORK`).
+- `-registry-network NAME` derives the registry SAC ID (env `ASSAY_REGISTRY_NETWORK`, default `testnet`). The old `-network` flag remains an alias.
 
 Every command that scans also reads the asset's Stellar Asset Contract admin when
 an RPC endpoint is available: env `ASSAY_SAC_ADMIN_RPC_URL`. A testnet scan
 defaults to the SDF testnet endpoint; a pubnet scan skips the read unless the
 variable is set, because there is no pubnet RPC endpoint this project treats as
-authoritative. The admin is evidence only and never changes severity; see
+authoritative. The `sac_admin` entry in `sources` distinguishes an answered
+read from a failed or skipped one and gives the reason when missing. The admin is evidence only and never changes severity; see
 [the severity model](severity-model.md#the-sac-admin-is-evidence-not-a-severity-input).
 
-The contract and network default to `ASSAY_CONTRACT_ID` and `ASSAY_NETWORK` (or the
+The contract and network default to `ASSAY_CONTRACT_ID` and `ASSAY_REGISTRY_NETWORK` (or the
 compiled defaults: live testnet registry and testnet). The verdict classes are deliberately
 distinct, and each has its own exit code:
 

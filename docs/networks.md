@@ -1,4 +1,4 @@
-# Networks: pubnet and testnet
+# Public, test and private networks
 
 Assay reads one Stellar network per scan. The same asset code and issuer can
 exist on both networks with different issuer flags, balances and contracts, so
@@ -11,12 +11,12 @@ undetermined, how the network is bound into the evidence, and the
 
 `scan`, `attestation`, `history` and `serve` take `-network pubnet|testnet`.
 Without a flag the network follows the Horizon endpoint; the default endpoint is
-pubnet. `serve` also reads `ASSAY_NETWORK`.
+pubnet. `serve` also reads `ASSAY_SCAN_NETWORK`.
 
 ```sh
 ./assay scan -network testnet CODE-ISSUER
 ./assay serve -network testnet
-ASSAY_NETWORK=testnet ./assay serve
+ASSAY_SCAN_NETWORK=testnet ./assay serve
 ```
 
 `-horizon URL` (or `ASSAY_HORIZON_URL`) chooses the Horizon instance. An SDF
@@ -26,7 +26,7 @@ network must be declared with `-network`. A `-network` that contradicts an SDF
 Horizon URL is refused at startup, and a network that cannot be named is an
 error rather than a guess.
 
-`verify` and `registry-history` use `-network` (default `testnet`) for the
+`verify` and `registry-history` use `-registry-network` (default `testnet`) for the
 registry's network. `verify` also defaults its `-registry-rpc` to the SDF
 testnet endpoint.
 
@@ -81,7 +81,7 @@ as an attestation.
 - The asset's Stellar Asset Contract (SAC) address is derived from the network
   passphrase, so the same asset has a different SAC address on each network.
 - The safety registry is a contract deployment. `verify` and `registry-history`
-  default to the live testnet deployment; pass `-network`, `-registry-rpc` and
+  default to the live testnet deployment; pass `-registry-network`, `-registry-rpc` and
   `-contract` to point at another.
 
 ## `ASSAY_NETWORK` caveat
@@ -91,10 +91,21 @@ as an attestation.
 - for `serve` it is the network to **scan**;
 - for `verify` and `registry-history` it names the **registry's** network.
 
-`serve` and the scanning commands only read it as the scan network. Do not set
-it globally in a shell that also runs `verify`: it would silently re-target the
-registry side. `-network` overrides it, and a flag that contradicts the Horizon
-endpoint is refused rather than reconciled.
+For one release the registry commands warn when falling back to this variable.
+Use `ASSAY_REGISTRY_NETWORK` for the registry and `ASSAY_SCAN_NETWORK` for
+the live scan. On `verify`, `-scan-network` and `-registry-network` override
+them independently. See [the Quickstart example](cli.md#standalone-quickstart)
+for private networks.
+
+## Weekly testnet smoke test
+
+The Testnet smoke workflow scans
+`USDC-GA2BYV7QJ75ZAZXQBEDX5CAYXIRMXELJYRK5O6IHF2RLCDKVQU2ZSKBU`
+through the local HTTP server on Tuesdays at 07:00 UTC or on manual dispatch.
+This is a test fixture observed on testnet Horizon, with no claim about its
+issuer. After a testnet reset, check the asset on Horizon and update the pin
+here and in the workflow. An unavailable asset or network is inconclusive.
+Scheduled runs use the existing tracking issue helper.
 
 ## Related
 

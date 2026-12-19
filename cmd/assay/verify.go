@@ -465,8 +465,8 @@ func runVerify(args []string) error {
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
 		"registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"),
-		"network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, os.Stderr)
+	scanNetwork := verifyScanNetwork(fs)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -512,7 +512,21 @@ func runVerify(args []string) error {
 			differentialRPC = autoRPC
 		}
 	}
+	hz, declared, err := selectNetwork(*scanNetwork, os.Getenv("ASSAY_HORIZON_URL"))
+	if err != nil {
+		return err
+	}
 	scanner := scan.NewWithOptions(cache())
+	if hz != "" {
+		scanner.Horizon = horizon.New(hz)
+		scanner.Network = declared
+		if declared == "" {
+			scanner.Network, err = scanner.Horizon.Network()
+			if err != nil {
+				return fmt.Errorf("verify: resolve scan network: %w", err)
+			}
+		}
+	}
 	reader := newRegistryReader(*registryRPC, *contractID, *network)
 	res, verdict := verifyAsset(ctx, asset, *maxAge, time.Now(),
 		scanner.ScanWithSubject,

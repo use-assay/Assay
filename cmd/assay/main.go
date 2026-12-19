@@ -101,7 +101,7 @@ func usage(w io.Writer) {
                                   (a C... SAC address is resolved via Stellar RPC)
   assay attestation CODE-ISSUER   print the on-chain attest() arguments for one asset
   assay verify [-json] [-max-age SECS] [-differential [-rpc URL]]
-               [-registry-rpc URL] [-contract C...] [-network NETWORK] CODE-ISSUER
+               [-registry-rpc URL] [-contract C...] [-registry-network NETWORK] [-scan-network NETWORK] CODE-ISSUER
                                   compare a live scan with the on-chain attestation
                                   (with -differential, also re-read issuer flags via RPC)
   assay verify -bundle IN [-json]
@@ -110,7 +110,7 @@ func usage(w io.Writer) {
                                   compare two saved reports and print what changed
   assay history [-guarantee] [-raw] [-server URL] CODE-ISSUER
                                   print the asset's observation history
-  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-network NETWORK] [-json] ASSET
+  assay registry-history [-registry-rpc URL] [-rpc URL] [-contract C...] [-registry-network NETWORK] [-json] ASSET
                                   print the registry's attest/revoke events for an asset
                                   (CODE-ISSUER or SAC address), bounded by RPC event retention
   assay verify-preimage [-version VERSION] HASH PREIMAGE
@@ -134,8 +134,8 @@ Commands that scan also accept:
   -no-cache                re-fetch curated sources and asset lists on every scan
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
-  -network NAME            pubnet (default) or testnet; picks the SDF Horizon
-                           for that network. serve also reads env ASSAY_NETWORK
+  -network NAME            pubnet (default), testnet or a passphrase with a Horizon URL
+                           serve also reads ASSAY_SCAN_NETWORK (formerly ASSAY_NETWORK)
 
 Commands that consume SEP-0042 asset lists (scan, attestation, history, serve)
 also accept:
@@ -169,7 +169,9 @@ The history command additionally accepts:
 The verify command additionally accepts:
   -registry-rpc URL       Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)
   -contract ID            registry contract id (env ASSAY_CONTRACT_ID)
-  -network NAME           network used to derive the SAC id (env ASSAY_NETWORK)
+  -scan-network NAME      live Horizon scan network (env ASSAY_SCAN_NETWORK)
+  -registry-network NAME  registry SAC network (env ASSAY_REGISTRY_NETWORK)
+  -network NAME           legacy alias for -registry-network
 
 The serve command additionally accepts:
   -history-retention N    observations kept per asset (default 256)
@@ -958,7 +960,12 @@ func runServe(args []string, log *slog.Logger) error {
 	assetLists := assetListFlags(fs)
 	horizonFlag := fs.String("horizon", "",
 		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL)")
-	network := networkFlag(fs, os.Getenv("ASSAY_NETWORK"))
+	scanName := os.Getenv("ASSAY_SCAN_NETWORK")
+	if scanName == "" && os.Getenv("ASSAY_NETWORK") != "" {
+		scanName = os.Getenv("ASSAY_NETWORK")
+		fmt.Fprintln(os.Stderr, "ASSAY_NETWORK is deprecated for serve; use ASSAY_SCAN_NETWORK or -network")
+	}
+	network := networkFlag(fs, scanName)
 	cache := cacheFlags(fs)
 	addr := fs.String("addr", ":8080", "listen address")
 	historyPath := fs.String("history", "",

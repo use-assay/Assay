@@ -129,6 +129,12 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-19 — Scan and registry networks.** `verify` separates
+  `-scan-network` from `-registry-network`. Registry commands accept the
+  old `ASSAY_NETWORK` for one release with a warning (#746). Scans support
+  private Horizon passphrases (#747). Reports explain skipped SAC admin
+  reads in `sources` (#744).
+
 - **2026-12-18 — `assay doctor`, startup monitor, changelog gate, one Go
   version source.** `assay doctor` resolves the effective network, Horizon,
   Soroban RPC and StellarExpert settings from flags and environment, probes
