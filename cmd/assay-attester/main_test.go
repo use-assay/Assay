@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -134,5 +136,62 @@ func TestDiffCommand(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "base predates the attester") {
 		t.Fatalf("base note missing:\n%s", out.String())
+	}
+}
+
+func TestLiveDryRunRejectsContradictingScanNetworkAndHorizonURL(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "attested.json")
+	body := `{"network":"testnet","contract_id":"CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73","scan_network":"testnet","horizon_url":"https://horizon.stellar.org","assets":[{"asset":"USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"}]}`
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, out, errOut := testDeps(nil)
+	code := run(context.Background(), []string{"--config", cfg, "--dry-run", "--once"}, d)
+	if code != attester.ExitOperational {
+		t.Fatalf("exit = %d, want 2", code)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", out.String())
+	}
+	if !strings.Contains(errOut.String(), "contradicts") {
+		t.Fatalf("stderr = %q, want contradiction message", errOut.String())
+	}
+}
+
+func TestLiveDryRunHonoursTestnetConfig(t *testing.T) {
+	const issuer = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+	var hitHorizon bool
+	hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitHorizon = true
+		switch r.URL.Path {
+		case "/assets":
+			_, _ = w.Write([]byte(`{"_embedded":{"records":[{"asset_type":"credit_alphanum4","asset_code":"USDC","asset_issuer":"` + issuer + `","flags":{"auth_required":false,"auth_revocable":false,"auth_immutable":false,"auth_clawback_enabled":false}}]}}`))
+		case "/accounts/" + issuer:
+			_, _ = w.Write([]byte(`{"account_id":"` + issuer + `","flags":{"auth_required":false,"auth_revocable":false,"auth_immutable":false,"auth_clawback_enabled":false},"thresholds":{"low_threshold":0,"med_threshold":0,"high_threshold":0},"signers":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(hz.Close)
+	t.Setenv("ASSAY_SAC_ADMIN_RPC_URL", hz.URL)
+	t.Setenv("ASSAY_STELLAREXPERT_URL", hz.URL)
+
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "attested.json")
+	body := `{"network":"testnet","contract_id":"CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73","scan_network":"testnet","horizon_url":"` + hz.URL + `","assets":[{"asset":"USDC-` + issuer + `"}]}`
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, out, errOut := testDeps(nil)
+	code := run(context.Background(), []string{"--config", cfg, "--dry-run", "--once"}, d)
+	if !hitHorizon {
+		t.Fatalf("live dry-run did not query configured horizon_url %s; stderr=%q", hz.URL, errOut.String())
+	}
+	if code != 0 && code != attester.ExitRefused {
+		t.Fatalf("exit = %d, stderr = %q, stdout = %q", code, errOut.String(), out.String())
+	}
+	if !strings.HasPrefix(out.String(), "USDC-"+issuer+"\t") {
+		t.Fatalf("stdout = %q, want USDC line", out.String())
 	}
 }

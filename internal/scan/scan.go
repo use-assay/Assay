@@ -301,8 +301,8 @@ func New() *Scanner {
 // the given cache policy.
 //
 // The declared network follows the Horizon endpoint: an SDF host names its own
-// network, and any other host is taken to be pubnet unless the caller sets
-// Network.
+// network, and any other host leaves Network empty so the caller must declare
+// it explicitly (or Subject fails with ErrUnknownNetwork rather than guessing).
 //
 // Two environment variables override the upstream endpoints, to let the
 // reproducibility job (and anyone debugging it) point a source at an
@@ -327,7 +327,7 @@ func New() *Scanner {
 // docs/caching.md.
 func NewWithOptions(opts Options) *Scanner {
 	hz := horizon.New(os.Getenv("ASSAY_HORIZON_URL"))
-	network := horizon.PublicNet
+	var network horizon.Network
 	if served, err := hz.Network(); err == nil {
 		network = served
 	}
@@ -560,6 +560,12 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 	// must not silently miss an entry listed under "example.com" — that is
 	// a false negative on the one signal that can escalate severity.
 	domain := sep1.NormalizeDomain(issuer.HomeDomain)
+	// StellarExpert's curated directory, malicious-domain blocklist, and asset
+	// ratings describe mainnet assets; on testnet they are marked not applicable
+	// rather than fetched, so testnet scans do not treat network-inapplicable
+	// sources as failures or undetermined gaps (#743).
+	reputationNotApplicable := network == horizon.TestNet
+
 	if domain != "" {
 		tomlURL = sep1.URLFor(domain)
 		wg.Add(1)
@@ -584,69 +590,73 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 			}
 		}()
 
-		blockedURL = s.Expert.BlockedDomainURL(domain)
+		if !reputationNotApplicable {
+			blockedURL = s.Expert.BlockedDomainURL(domain)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				blockedCtx, cancel := context.WithTimeout(ctx, timeout)
+				defer cancel()
+				attempted := s.now()
+				blocked, err := s.Expert.BlockedDomain(blockedCtx, domain)
+				blockedAttAt = attempted
+				if err != nil {
+					blockedErr = sep1.CanonicalFailure(err)
+				} else {
+					blockedVal = blocked
+					// The source's OWN completion time, which on a cache hit is
+					// the instant the answer was originally fetched. Stamping the
+					// lookup time here instead is the one thing the cache must
+					// never cause: Evidence.RetrievedAt would then claim a
+					// freshness the data does not have, in the report and in the
+					// preimage a verifier re-derives.
+					blockedFetchedAt = blocked.FetchedAt
+				}
+			}()
+		}
+	}
+
+	if !reputationNotApplicable {
+		dirURL = s.Expert.DirectoryURL(a.Issuer)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			blockedCtx, cancel := context.WithTimeout(ctx, timeout)
+			dirCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			attempted := s.now()
-			blocked, err := s.Expert.BlockedDomain(blockedCtx, domain)
-			blockedAttAt = attempted
+			entry, err := s.Expert.Directory(dirCtx, a.Issuer)
+			dirAttAt = attempted
 			if err != nil {
-				blockedErr = sep1.CanonicalFailure(err)
+				dirErr = sep1.CanonicalFailure(err)
 			} else {
-				blockedVal = blocked
-				// The source's OWN completion time, which on a cache hit is
-				// the instant the answer was originally fetched. Stamping the
-				// lookup time here instead is the one thing the cache must
-				// never cause: Evidence.RetrievedAt would then claim a
-				// freshness the data does not have, in the report and in the
-				// preimage a verifier re-derives.
-				blockedFetchedAt = blocked.FetchedAt
+				dirVal = entry
+				// As above: the directory answer's own fetch time, not this scan's.
+				dirFetchedAt = entry.FetchedAt
 			}
 		}()
+
+		// The asset endpoint is keyed on the asset itself, so it is always asked —
+		// unlike the domain-keyed lookups above, which need a home_domain. It runs
+		// with the rest of the concurrent group so that a slow or dead
+		// StellarExpert cannot serialise another fetch's timeout onto the scan.
+		expertAssetURL = s.Expert.AssetURLForNetwork(a.Code, a.Issuer, string(network))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			expertAssetAttemptedAt = s.now()
+			expertCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			expertAsset, err := s.Expert.Asset(expertCtx, a.Code, a.Issuer, string(network))
+			if err != nil {
+				// The drop is recorded and the scan moves on: this source is
+				// best-effort evidence, never a reason to fail a scan.
+				expertAssetErr = sep1.CanonicalFailure(err)
+				return
+			}
+			expertAssetVal = expertAsset
+			expertAssetFetchedAt = s.now()
+		}()
 	}
-
-	dirURL = s.Expert.DirectoryURL(a.Issuer)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		dirCtx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		attempted := s.now()
-		entry, err := s.Expert.Directory(dirCtx, a.Issuer)
-		dirAttAt = attempted
-		if err != nil {
-			dirErr = sep1.CanonicalFailure(err)
-		} else {
-			dirVal = entry
-			// As above: the directory answer's own fetch time, not this scan's.
-			dirFetchedAt = entry.FetchedAt
-		}
-	}()
-
-	// The asset endpoint is keyed on the asset itself, so it is always asked —
-	// unlike the domain-keyed lookups above, which need a home_domain. It runs
-	// with the rest of the concurrent group so that a slow or dead
-	// StellarExpert cannot serialise another fetch's timeout onto the scan.
-	expertAssetURL = s.Expert.AssetURLForNetwork(a.Code, a.Issuer, string(network))
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		expertAssetAttemptedAt = s.now()
-		expertCtx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		expertAsset, err := s.Expert.Asset(expertCtx, a.Code, a.Issuer, string(network))
-		if err != nil {
-			// The drop is recorded and the scan moves on: this source is
-			// best-effort evidence, never a reason to fail a scan.
-			expertAssetErr = sep1.CanonicalFailure(err)
-			return
-		}
-		expertAssetVal = expertAsset
-		expertAssetFetchedAt = s.now()
-	}()
 
 	wg.Wait()
 
@@ -658,12 +668,6 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 	sub.SACAdminAttemptedAt = sacAdminAttemptedAt
 	sub.SACAdminFetchedAt = sacAdminFetchedAt
 	sub.SACAdminLedger = sacAdminLedger
-
-	sub.ExpertAssetURL = expertAssetURL
-	sub.ExpertAsset = expertAssetVal
-	sub.ExpertAssetErr = expertAssetErr
-	sub.ExpertAssetAttemptedAt = expertAssetAttemptedAt
-	sub.ExpertAssetFetchedAt = expertAssetFetchedAt
 
 	sub.TomlURL = tomlURL
 	sub.Toml = tomlDoc
@@ -680,27 +684,39 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 		sub.TomlLinked = s.Toml.ResolveLinked(ctx, tomlDoc, a.Code, a.Issuer)
 	}
 
-	if domain != "" {
-		sub.BlockedURL = blockedURL
-		sub.Blocked = blockedVal.Value
-		sub.BlockedErr = blockedErr
-		sub.BlockedFetchedAt = blockedFetchedAt
-		sub.BlockedAttemptedAt = blockedAttAt
+	if reputationNotApplicable {
+		sub.DirectoryNotApplicable = mechanics.TestnetDirectoryNotApplicable
+		sub.BlockedNotApplicable = mechanics.TestnetBlockedNotApplicable
+		sub.ExpertAssetNotApplicable = mechanics.TestnetExpertAssetNotApplicable
 	} else {
-		// The blocklist is keyed on a domain, and there is none: the question
-		// cannot be put at all. Record that explicitly rather than leaving the
-		// fields empty, because an empty Blocked with no error reads downstream
-		// as "the lookup ran and found no entry" — and a blocklist hit
-		// escalates severity, so that silently-dropped lookup is a risk this
-		// report would understate.
-		sub.BlockedSkipped = "the issuer advertises no home_domain to key the lookup on"
-	}
+		sub.ExpertAssetURL = expertAssetURL
+		sub.ExpertAsset = expertAssetVal
+		sub.ExpertAssetErr = expertAssetErr
+		sub.ExpertAssetAttemptedAt = expertAssetAttemptedAt
+		sub.ExpertAssetFetchedAt = expertAssetFetchedAt
 
-	sub.DirectoryURL = dirURL
-	sub.Directory = dirVal.Value
-	sub.DirectoryErr = dirErr
-	sub.DirectoryFetchedAt = dirFetchedAt
-	sub.DirectoryAttemptedAt = dirAttAt
+		if domain != "" {
+			sub.BlockedURL = blockedURL
+			sub.Blocked = blockedVal.Value
+			sub.BlockedErr = blockedErr
+			sub.BlockedFetchedAt = blockedFetchedAt
+			sub.BlockedAttemptedAt = blockedAttAt
+		} else {
+			// The blocklist is keyed on a domain, and there is none: the question
+			// cannot be put at all. Record that explicitly rather than leaving the
+			// fields empty, because an empty Blocked with no error reads downstream
+			// as "the lookup ran and found no entry" — and a blocklist hit
+			// escalates severity, so that silently-dropped lookup is a risk this
+			// report would understate.
+			sub.BlockedSkipped = "the issuer advertises no home_domain to key the lookup on"
+		}
+
+		sub.DirectoryURL = dirURL
+		sub.Directory = dirVal.Value
+		sub.DirectoryErr = dirErr
+		sub.DirectoryFetchedAt = dirFetchedAt
+		sub.DirectoryAttemptedAt = dirAttAt
+	}
 
 	// SEP-0042 asset lists, one signal each, in configuration order. Each is
 	// best-effort for the same reason every other consumed signal is: a list

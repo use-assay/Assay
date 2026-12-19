@@ -817,10 +817,17 @@ type historyEntry struct {
 // configured, file-backed when one is, and in both cases bounded by retention
 // observations per asset.
 func openHistory(path string, retention int) (*historystore.Store, error) {
+	return openHistoryForNetwork(path, retention, "")
+}
+
+// openHistoryForNetwork is openHistory scoped to the network passphrase the
+// server scans, so a history log written on another network is refused on
+// startup rather than mixed into this server's observations.
+func openHistoryForNetwork(path string, retention int, network string) (*historystore.Store, error) {
 	if path == "" {
 		return historystore.NewWithRetention(retention), nil
 	}
-	store, err := historystore.OpenWithRetention(path, retention)
+	store, err := historystore.OpenForNetwork(path, retention, historystore.DefaultMaxAssets, network)
 	if err != nil {
 		return nil, fmt.Errorf("serve: history: %w", err)
 	}
@@ -891,7 +898,7 @@ func runServe(args []string, log *slog.Logger) error {
 	if p := srv.RegistryStaleness; p != nil && p.ConfigurationError != "" {
 		log.Warn("serve: registry staleness misconfigured; /readyz will report it as unknown", "err", p.ConfigurationError)
 	}
-	historyStore, err := openHistory(*historyPath, *historyRetention)
+	historyStore, err := openHistoryForNetwork(*historyPath, *historyRetention, string(srv.Scanner.Network))
 	if err != nil {
 		return err
 	}

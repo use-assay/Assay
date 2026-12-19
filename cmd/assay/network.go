@@ -18,12 +18,18 @@ func networkFlag(fs *flag.FlagSet, def string) *string {
 }
 
 // selectNetwork reconciles -network with the Horizon URL. With no URL given,
-// the network chooses the SDF endpoint.
+// the network chooses the SDF endpoint. When a custom (non-SDF) Horizon URL is
+// given without -network, startup fails rather than guessing pubnet.
 //
 // declare is non-empty only when the URL is not an SDF host, so the scanner
 // cannot work the network out itself and must be told.
 func selectNetwork(name, horizonURL string) (hz string, declare horizon.Network, err error) {
 	if name == "" {
+		if horizonURL != "" {
+			if _, err := horizon.NetworkFor(horizonURL); err != nil {
+				return "", "", usagef("Horizon at %s is not a known SDF host; pass -network pubnet or -network testnet to declare which ledger it serves", horizonURL)
+			}
+		}
 		return horizonURL, "", nil
 	}
 	want, err := horizon.ParseNetwork(name)
