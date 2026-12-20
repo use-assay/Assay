@@ -607,28 +607,28 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 
 	if !private && !reputationNotApplicable && domain != "" {
 		blockedURL = s.Expert.BlockedDomainURL(domain)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				blockedCtx, cancel := context.WithTimeout(ctx, timeout)
-				defer cancel()
-				attempted := s.now()
-				blocked, err := s.Expert.BlockedDomain(blockedCtx, domain)
-				blockedAttAt = attempted
-				if err != nil {
-					blockedErr = sep1.CanonicalFailure(err)
-				} else {
-					blockedVal = blocked
-					// The source's OWN completion time, which on a cache hit is
-					// the instant the answer was originally fetched. Stamping the
-					// lookup time here instead is the one thing the cache must
-					// never cause: Evidence.RetrievedAt would then claim a
-					// freshness the data does not have, in the report and in the
-					// preimage a verifier re-derives.
-					blockedFetchedAt = blocked.FetchedAt
-				}
-			}()
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			blockedCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			attempted := s.now()
+			blocked, err := s.Expert.BlockedDomain(blockedCtx, domain)
+			blockedAttAt = attempted
+			if err != nil {
+				blockedErr = sep1.CanonicalFailure(err)
+			} else {
+				blockedVal = blocked
+				// The source's OWN completion time, which on a cache hit is
+				// the instant the answer was originally fetched. Stamping the
+				// lookup time here instead is the one thing the cache must
+				// never cause: Evidence.RetrievedAt would then claim a
+				// freshness the data does not have, in the report and in the
+				// preimage a verifier re-derives.
+				blockedFetchedAt = blocked.FetchedAt
+			}
+		}()
+	}
 
 	if !private && !reputationNotApplicable {
 		dirURL = s.Expert.DirectoryURL(a.Issuer)
