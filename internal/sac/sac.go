@@ -19,30 +19,27 @@ package sac
 
 import (
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // XDR discriminants, fixed by the protocol (Stellar-transaction.x,
 // Stellar-ledger-entries.x, Stellar-types.x).
 const (
-	envelopeTypeContractID           = 8
-	contractIDPreimageFromAsset      = 1
-	assetTypeNative                  = 0
-	assetTypeCreditAlphanum4         = 1
-	assetTypeCreditAlphanum12        = 2
-	publicKeyTypeEd25519             = 0
-	strkeyVersionAccountID      byte = 6 << 3 // 'G'
-	strkeyVersionContract       byte = 2 << 3 // 'C'
+	envelopeTypeContractID      = 8
+	contractIDPreimageFromAsset = 1
+	assetTypeNative             = 0
+	assetTypeCreditAlphanum4    = 1
+	assetTypeCreditAlphanum12   = 2
+	publicKeyTypeEd25519        = 0
 )
 
 // ErrInvalidAsset reports an asset code or issuer that cannot be encoded.
 var ErrInvalidAsset = errors.New("sac: invalid asset")
-
-var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // Passphrase maps standard network names ("testnet", "pubnet", "public", "futurenet", "standalone")
 // to their Stellar network passphrase. If network is not a recognized name, it is returned unchanged.
@@ -88,7 +85,7 @@ func contractAddress(networkPassphrase string, assetXDR []byte) string {
 	preimage = append(preimage, assetXDR...)
 
 	id := sha256.Sum256(preimage)
-	return encodeStrkey(strkeyVersionContract, id[:])
+	return strkey.Encode(strkey.VersionContract, id[:])
 }
 
 // encodeAsset renders the XDR Asset union for a credit asset.
@@ -101,7 +98,7 @@ func encodeAsset(code, issuer string) ([]byte, error) {
 			return nil, fmt.Errorf("%w: code %q must be alphanumeric", ErrInvalidAsset, code)
 		}
 	}
-	key, err := decodeStrkey(strkeyVersionAccountID, issuer)
+	key, err := strkey.DecodeAccount(issuer)
 	if err != nil {
 		return nil, fmt.Errorf("%w: issuer %q: %w", ErrInvalidAsset, issuer, err)
 	}
@@ -119,38 +116,9 @@ func encodeAsset(code, issuer string) ([]byte, error) {
 	return out, nil
 }
 
-func encodeStrkey(version byte, payload []byte) string {
-	raw := make([]byte, 0, 1+len(payload)+2)
-	raw = append(raw, version)
-	raw = append(raw, payload...)
-	raw = binary.LittleEndian.AppendUint16(raw, crc16XModem(raw))
-	return b32.EncodeToString(raw)
-}
-
-func decodeStrkey(version byte, s string) ([]byte, error) {
-	if len(s) != 56 || s != strings.ToUpper(s) {
-		return nil, errors.New("not a 56-character strkey")
-	}
-	raw, err := b32.DecodeString(s)
-	if err != nil {
-		return nil, fmt.Errorf("not base32: %w", err)
-	}
-	if len(raw) != 35 {
-		return nil, errors.New("wrong decoded length")
-	}
-	if raw[0] != version {
-		return nil, errors.New("wrong strkey version")
-	}
-	body, sum := raw[:33], binary.LittleEndian.Uint16(raw[33:])
-	if crc16XModem(body) != sum {
-		return nil, errors.New("checksum mismatch")
-	}
-	return body[1:], nil
-}
-
 // IsContractAddress reports whether s is a well-formed contract strkey (C…).
 func IsContractAddress(s string) bool {
-	_, err := decodeStrkey(strkeyVersionContract, s)
+	_, err := strkey.DecodeContract(s)
 	return err == nil
 }
 
@@ -158,30 +126,9 @@ func IsContractAddress(s string) bool {
 // the value an XDR ScAddress of type CONTRACT carries. It rejects any strkey
 // that is not a well-formed contract address, including G… accounts.
 func ContractIDBytes(s string) ([]byte, error) {
-	id, err := decodeStrkey(strkeyVersionContract, s)
+	id, err := strkey.DecodeContract(s)
 	if err != nil {
 		return nil, fmt.Errorf("contract address %q: %w", s, err)
 	}
 	return id, nil
-}
-
-// CRC16 is CRC16-XMODEM, the checksum strkey appends (polynomial 0x1021, init 0).
-func CRC16(data []byte) uint16 {
-	return crc16XModem(data)
-}
-
-// crc16XModem is the checksum strkey appends (polynomial 0x1021, init 0).
-func crc16XModem(data []byte) uint16 {
-	var crc uint16
-	for _, b := range data {
-		crc ^= uint16(b) << 8
-		for i := 0; i < 8; i++ {
-			if crc&0x8000 != 0 {
-				crc = crc<<1 ^ 0x1021
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-	return crc
 }

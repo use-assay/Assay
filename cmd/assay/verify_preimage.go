@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -30,8 +29,11 @@ func (e *commandExitError) Error() string {
 	return ""
 }
 
-func runVerifyPreimage(args []string) error {
-	fs := flag.NewFlagSet("verify-preimage", flag.ContinueOnError)
+func runVerifyPreimageWith(args []string, stdout io.Writer) error {
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	fs := newFlagSet("verify-preimage")
 	expectedVersion := fs.String("version", "", "expected preimage encoding version")
 	if err := fs.Parse(args); err != nil {
 		return &commandExitError{code: 3, err: err}
@@ -48,14 +50,14 @@ func runVerifyPreimage(args []string) error {
 	if err != nil {
 		return &commandExitError{code: 3, err: err}
 	}
-	if _, err := fmt.Fprintln(os.Stdout, outcome); err != nil {
+	if _, err := fmt.Fprintln(stdout, outcome); err != nil {
 		return &commandExitError{code: 3, err: fmt.Errorf("write verification outcome: %w", err)}
 	}
 	switch outcome {
 	case verifyMatch:
 		return nil
 	case verifyMismatch:
-		return &commandExitError{code: 1}
+		return &commandExitError{code: 1, err: fmt.Errorf("preimage does not match stored evidence hash %s", strings.ToLower(strings.TrimSpace(fs.Arg(0))))}
 	case verifyEncodingDiffers:
 		return &commandExitError{code: 2}
 	default:

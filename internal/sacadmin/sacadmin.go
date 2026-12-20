@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/horizon"
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // DefaultTestnetURL is the SDF-operated Soroban RPC instance for testnet. There
@@ -417,13 +418,13 @@ func readAddress(r *reader) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return encodeStrKey(strKeyVersionAccountID, raw), nil
+		return encodeStrKey(strkey.VersionAccountID, raw), nil
 	case scAddressTypeContract:
 		raw, err := r.bytes(32)
 		if err != nil {
 			return "", err
 		}
-		return encodeStrKey(strKeyVersionContract, raw), nil
+		return encodeStrKey(strkey.VersionContract, raw), nil
 	default:
 		return "", fmt.Errorf("%w: SCAddress type %d", ErrUnknownXDR, kind)
 	}
@@ -587,87 +588,18 @@ func (r *reader) varOpaque() ([]byte, error) {
 	return out, nil
 }
 
-// Strkey version bytes (SEP-23): the high five bits of the first decoded byte.
-const (
-	strKeyVersionAccountID byte = 6 << 3 // 'G'
-	strKeyVersionContract  byte = 2 << 3 // 'C'
-	strKeyAlphabet              = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-)
-
 // decodeContractStrKey decodes a C… address to its 32-byte contract id,
 // verifying the length, alphabet and CRC-16 checksum. A malformed contract
 // address must never become a ledger key naming some other contract.
 func decodeContractStrKey(s string) ([]byte, error) {
-	if len(s) != 56 {
-		return nil, fmt.Errorf("%w: %q is %d characters, want 56", ErrBadContractID, s, len(s))
+	raw, err := strkey.DecodeContract(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q: %w", ErrBadContractID, s, err)
 	}
-	raw := make([]byte, 0, 35)
-	var acc uint32
-	var bits uint8
-	for i := 0; i < len(s); i++ {
-		v := strings.IndexByte(strKeyAlphabet, s[i])
-		if v < 0 {
-			return nil, fmt.Errorf("%w: %q has a character outside the base32 alphabet", ErrBadContractID, s)
-		}
-		acc = acc<<5 | uint32(v)
-		bits += 5
-		if bits >= 8 {
-			bits -= 8
-			raw = append(raw, byte(acc>>bits))
-		}
-	}
-	if len(raw) != 35 {
-		return nil, fmt.Errorf("%w: %q decoded to %d bytes, want 35", ErrBadContractID, s, len(raw))
-	}
-	if raw[0] != strKeyVersionContract {
-		return nil, fmt.Errorf("%w: %q is not a contract strkey", ErrBadContractID, s)
-	}
-	if want := strKeyChecksum(raw[:33]); want[0] != raw[33] || want[1] != raw[34] {
-		return nil, fmt.Errorf("%w: %q fails its checksum", ErrBadContractID, s)
-	}
-	return raw[1:33], nil
+	return raw, nil
 }
 
 // encodeStrKey renders a version byte and 32-byte payload as a Stellar strkey.
 func encodeStrKey(version byte, payload []byte) string {
-	raw := make([]byte, 0, 35)
-	raw = append(raw, version)
-	raw = append(raw, payload...)
-	c := strKeyChecksum(raw)
-	raw = append(raw, c[0], c[1])
-
-	var b strings.Builder
-	b.Grow(56)
-	var acc uint32
-	var bits uint8
-	for _, by := range raw {
-		acc = acc<<8 | uint32(by)
-		bits += 8
-		for bits >= 5 {
-			bits -= 5
-			b.WriteByte(strKeyAlphabet[(acc>>bits)&0x1f])
-		}
-	}
-	if bits > 0 {
-		b.WriteByte(strKeyAlphabet[(acc<<(5-bits))&0x1f])
-	}
-	return b.String()
-}
-
-// strKeyChecksum computes the CRC-16 checksum Stellar appends to strkeys: the
-// non-reflected CCITT polynomial 0x1021, initial value 0, no final complement,
-// appended little-endian.
-func strKeyChecksum(data []byte) [2]byte {
-	crc := uint16(0)
-	for _, b := range data {
-		crc ^= uint16(b) << 8
-		for i := 0; i < 8; i++ {
-			if crc&0x8000 != 0 {
-				crc = (crc << 1) ^ 0x1021
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-	return [2]byte{byte(crc & 0xff), byte(crc >> 8)}
+	return strkey.Encode(version, payload)
 }

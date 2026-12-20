@@ -74,7 +74,9 @@ Call `get_safety`, run the binary, consume the API.
 | [docs/integrating.md](docs/integrating.md) | How your contract calls `get_safety` and gates on both severity and the bitset |
 | [docs/contract-interface.md](docs/contract-interface.md) | `get_safety(asset)` design and the `evidence_hash` encoding |
 | [docs/checks.md](docs/checks.md) | Each mechanic Assay checks, and what it can and cannot conclude |
+| [docs/environment.md](docs/environment.md) | Every `ASSAY_*` environment variable: who reads it, its default and meaning, and the two meanings of `ASSAY_NETWORK` |
 | [docs/networks.md](docs/networks.md) | How each check behaves on testnet: choosing the network, undetermined rules, the evidence binding and the `ASSAY_NETWORK` caveat |
+| [docs/testnet-quickstart.md](docs/testnet-quickstart.md) | Issue a clawback asset on testnet, scan it with `-network testnet`, and see what adding a `home_domain` changes |
 | [docs/cli.md](docs/cli.md) | The `assay` binary: scan, attestation, verify, diff, history, serve |
 | [docs/api.md](docs/api.md) | Every HTTP endpoint, and the JSON each one returns |
 | [docs/serving.md](docs/serving.md) | Operating `assay serve`: flags, history state and backups, probes, metrics, rate limits, reverse proxy, hardened systemd unit |
@@ -112,6 +114,7 @@ Check an attestation, investigate a verdict, audit what Assay claims.
 | [docs/eval.md](docs/eval.md) | Labelled trap/legitimate set and current results |
 | [docs/severity-rating-comparison.md](docs/severity-rating-comparison.md) | Dated comparison of Assay severity with StellarExpert's rating for the top-50 fixture and scanned sample |
 | [docs/wallet-clawback-survey.md](docs/wallet-clawback-survey.md) | What Freighter, LOBSTR, xBull, StellarX and Albedo warn a user about before adding a clawback-enabled trustline (surveyed 2026-10-20) |
+| [docs/indirect-exposure.md](docs/indirect-exposure.md) | How freeze and clawback reach liquidity-pool shares and claimable balances, demonstrated on testnet, and what a per-holder check could detect |
 
 ### For contributors
 
@@ -132,6 +135,8 @@ Read or change the code, or review a design.
 | [docs/mutation-catalogue.md](docs/mutation-catalogue.md) | The mutation catalogue and baseline: which mutations were applied by hand, and what the tests caught |
 | [docs/automerge.md](docs/automerge.md) | How the pull-request automerge bot decides whether to merge or leave guidance |
 | [docs/sep-asset-safety-attestation.md](docs/sep-asset-safety-attestation.md) | Draft SEP for the asset safety attestation interface |
+| [docs/NOTES_608_767.md](docs/NOTES_608_767.md) | Contributor tracking notes: serve replay, Horizon failover and verdict/resilience issues (#608, #721, #736, #767) |
+| [docs/NOTES_762_786.md](docs/NOTES_762_786.md) | Contributor tracking notes: attester and release hygiene issues (#762, #765, #776, #786) |
 | [docs/sessions/2026-08-10-mvp-core.md](docs/sessions/2026-08-10-mvp-core.md) | Session log: empty repo to a working scanner, eval and contract |
 | [docs/sessions/2026-08-15-testnet-deployment.md](docs/sessions/2026-08-15-testnet-deployment.md) | Session log: the contract from passing local tests to live on testnet |
 | [docs/sessions/2026-09-17-audit-and-provenance.md](docs/sessions/2026-09-17-audit-and-provenance.md) | Session log: an integrity audit of what is merged and how to reproduce it |

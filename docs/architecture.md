@@ -45,6 +45,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `cmd/attestfixture` | Derives `attest()` arguments from one labelled fixture for the local-network end-to-end test. | Offline test helper; reads fixtures through `internal/eval` and never fetches a source. |
 | `cmd/eval` | Records and diffs the labelled eval baseline. | Offline; reads fixtures through `internal/eval`. |
 | `cmd/refreshfixture` | Re-captures corpus fixtures from recorded live source URLs to detect upstream drift. | Offline maintenance only; never run in CI or live scan. |
+| `cmd/sbom` | Prints the CycloneDX SBOM the release workflow attaches to each release, for a Go binary named on the command line (#782). | Release tooling; reads one local file through `internal/sbom` and never the network. |
 | `scripts/directorychurn` | Research tool for #605: daily snapshots of StellarExpert directory entries for a fixed address set, and a churn report over them ([directory-churn.md](directory-churn.md)). | Not imported by any package and not part of a scan; reads the directory through `internal/stellarexpert` with caching off and writes only its own snapshot files. |
 | `scripts/secretscan` | Scans diffs for Stellar secret seeds and validates the strkey checksum. | CI helper only; reads text and performs no I/O beyond stdin or named files. |
 | `internal/api` | HTTP API (`/api/v1/meta`, `/api/v1/scan`, `/api/v1/history`, `/healthz`) and the embedded single-file UI. | Inbound HTTP only. Does not fetch sources; it calls the scanner. Its one `horizon` import is the `ErrNotFound` sentinel, not a fetch. |
@@ -58,6 +59,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `internal/fixtures` | Utilities to read, diff, refresh, and validate test fixture manifests and provenance. | Filesystem I/O for fixtures; outbound HTTP when re-capturing. Offline and test only. |
 | `internal/sac` | Derives a classic asset's Stellar Asset Contract address for a network, exactly as `stellar contract id asset` does. | **No I/O.** A pure function of asset and network passphrase. |
 | `internal/sacadmin` | Reads a Stellar Asset Contract's admin address from its contract-instance ledger entry via Soroban RPC `getLedgerEntries`, decoding the XDR locally. | Outbound HTTP to Soroban RPC; read-only; no signing. |
+| `internal/sbom` | Builds a deterministic CycloneDX SBOM from the build information the Go toolchain embeds in a binary: linked modules with their `go.sum` hashes, replacements, the toolchain and build settings. | Reads one binary from disk; no network. Not imported by the scanner. |
 | `internal/scan` | The network edge for a scan: fetches every source once, assembles `mechanics.Subject` (and an optional holder trustline), then runs the engine. | **The only package that performs network I/O for a scan.** |
 | `internal/mechanics` | The checks. Maps ledger flags and attributed source signals to `Finding`s, then aggregates them into a `Report` with severity and reasoning. | **No I/O.** A pure function from `Subject` to `Report`. |
 | `internal/attest` | Canonicalises a `Report` into the exact `attest()` arguments, and specifies the `evidence_hash` preimage and encoding. | **No I/O of any kind.** |
@@ -67,6 +69,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `internal/horizon` | Retrieves asset and issuer-account state from Horizon. | Outbound HTTP. Leaf package. |
 | `internal/sep1` | Fetches and parses the issuer's `stellar.toml` for reciprocal domain verification. | Outbound HTTP. Leaf package. |
 | `internal/stellarexpert` | Retrieves StellarExpert's curated directory and blocked-domain data as attributed evidence. | Outbound HTTP. Leaf package. |
+| `internal/strkey` | Encodes and decodes Stellar SEP-23 strkey addresses (`G`, `C`, `M`) and computes their CRC16-XModem checksum. | **No I/O.** Leaf package with no internal dependencies. |
 | `internal/eval` | Replays the labelled corpus from captured fixtures through the engine; records and diffs the results. | Reads fixtures from disk; never the network. |
 | `internal/replay` | Records every upstream response a live scan fetches (manifest + bodies) and replays a scan from that recording. | Filesystem I/O for recordings only. The replayer replaces the HTTP transport outright, so a replay never reaches the network. |
 | `internal/registry` | Reads the Assay safety registry on-chain through Soroban RPC simulation. | Outbound HTTP to Soroban RPC; read-only simulation; no signing or contract state mutation. |

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 	"github.com/use-assay/assay/internal/registry"
 	"github.com/use-assay/assay/internal/sac"
 	"github.com/use-assay/assay/internal/scan"
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // This file implements `assay registry-history ASSET` (issue #342): read the
@@ -294,18 +294,15 @@ func xdrSymbolMap(b []byte) (map[string]uint64, map[string]string, error) {
 
 // scAddressContract returns the base64 XDR of an ScVal address holding the
 // contract (C...) strkey, the form getEvents topic filters take.
-func scAddressContract(strkey string) (string, error) {
-	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strkey))
-	if err != nil || len(raw) != 35 || raw[0] != 2<<3 {
-		return "", fmt.Errorf("invalid contract address %q", strkey)
-	}
-	if sac.CRC16(raw[:33]) != binary.LittleEndian.Uint16(raw[33:]) {
-		return "", fmt.Errorf("invalid contract address %q: bad checksum", strkey)
+func scAddressContract(contract string) (string, error) {
+	id, err := strkey.DecodeContract(strings.ToUpper(contract))
+	if err != nil {
+		return "", fmt.Errorf("invalid contract address %q: %w", contract, err)
 	}
 	buf := make([]byte, 0, 40)
 	buf = binary.BigEndian.AppendUint32(buf, scvAddress)
 	buf = binary.BigEndian.AppendUint32(buf, 1) // SC_ADDRESS_TYPE_CONTRACT
-	buf = append(buf, raw[1:33]...)
+	buf = append(buf, id...)
 	return base64.StdEncoding.EncodeToString(buf), nil
 }
 
@@ -314,7 +311,7 @@ func runRegistryHistory(args []string, d commandDeps) error {
 	registryRPC := fs.String("registry-rpc", envOr("ASSAY_RPC_URL", registry.DefaultRPCURL), "Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	rpcURL := fs.String("rpc", "", "alias for -registry-rpc")
 	contract := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID), "registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"), "network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, d.stderr)
 	asJSON := fs.Bool("json", false, "print the history as JSON")
 	if err := parseFlags(fs, args); err != nil {
 		return err

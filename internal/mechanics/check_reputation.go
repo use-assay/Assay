@@ -121,20 +121,26 @@ func (ReputationCheck) Inputs() []string {
 		"Asset",
 		"Issuer",
 		"Toml",
+		"Network",
+		"ScannedAt",
+		"ReputationSkipped",
 		"Directory",
 		"DirectoryURL",
 		"DirectoryErr",
+		"DirectoryNotApplicable",
 		"DirectoryFetchedAt",
 		"DirectoryAttemptedAt",
 		"Blocked",
 		"BlockedURL",
 		"BlockedErr",
+		"BlockedNotApplicable",
 		"BlockedFetchedAt",
 		"BlockedAttemptedAt",
 		"BlockedSkipped",
 		"ExpertAsset",
 		"ExpertAssetURL",
 		"ExpertAssetErr",
+		"ExpertAssetNotApplicable",
 		"ExpertAssetFetchedAt",
 		"ExpertAssetAttemptedAt",
 		"AssetLists",
@@ -149,6 +155,13 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		Severity:   Clear,
 		Escalation: true,
 		Evidence:   []Evidence{},
+	}
+
+	if s.ReputationSkipped != "" {
+		f.Undetermined = true
+		f.UndeterminedSource = "reputation"
+		f.Reasoning = s.ReputationSkipped
+		return f, nil
 	}
 
 	var flagged []string
@@ -168,8 +181,21 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 	// that caused an undetermined outcome, set explicitly rather than parsed
 	// from Reasoning text.
 	var undeterminedSources []string
+	// notApplicable collects sources that do not exist for the scanned network
+	// (such as mainnet-only curated lists on testnet). They are bound into
+	// Evidence so the choice is verifiable, and kept out of undetermined so a
+	// network property does not read as a source outage.
+	var notApplicable []string
 
-	if s.DirectoryErr != "" {
+	if reason := s.directoryNotApplicable(); reason != "" {
+		notApplicable = append(notApplicable, "stellar.expert/directory ("+reason+")")
+		f.Evidence = append(f.Evidence, Evidence{
+			Source:      "stellar.expert/directory",
+			URL:         s.DirectoryURL,
+			Claim:       "not applicable: " + reason,
+			RetrievedAt: NewCanonicalTime(s.ScannedAt),
+		})
+	} else if s.DirectoryErr != "" {
 		unreachable = append(unreachable, "the curated directory")
 		undeterminedSources = append(undeterminedSources, "stellar.expert/directory")
 		f.Evidence = append(f.Evidence, Evidence{
@@ -183,29 +209,47 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		})
 	}
 
-	// The blocklist is keyed on a domain. scan.Scanner records the skip in
-	// BlockedSkipped; the HomeDomain check is a fallback so a hand-built
-	// subject that omits the field cannot silently reintroduce the gap.
-	blockedSkipped := s.BlockedSkipped
-	if blockedSkipped == "" && s.HomeDomain() == "" {
-		blockedSkipped = "the issuer advertises no home_domain to key the lookup on"
-	}
-	if blockedSkipped != "" {
-		unasked = append(unasked, "the malicious-domain blocklist ("+blockedSkipped+")")
-		undeterminedSources = append(undeterminedSources, "stellar.expert/blocked-domains")
-	} else if s.BlockedErr != "" {
-		unreachable = append(unreachable, "the malicious-domain blocklist")
-		undeterminedSources = append(undeterminedSources, "stellar.expert/blocked-domains")
+	if reason := s.blockedNotApplicable(); reason != "" {
+		notApplicable = append(notApplicable, "stellar.expert/blocked-domains ("+reason+")")
 		f.Evidence = append(f.Evidence, Evidence{
 			Source:      "stellar.expert/blocked-domains",
 			URL:         s.BlockedURL,
-			Claim:       "not retrievable: " + s.BlockedErr,
-			RetrievedAt: NewCanonicalTime(s.BlockedAttemptedAt),
-			Attempted:   true,
+			Claim:       "not applicable: " + reason,
+			RetrievedAt: NewCanonicalTime(s.ScannedAt),
 		})
+	} else {
+		// The blocklist is keyed on a domain. scan.Scanner records the skip in
+		// BlockedSkipped; the HomeDomain check is a fallback so a hand-built
+		// subject that omits the field cannot silently reintroduce the gap.
+		blockedSkipped := s.BlockedSkipped
+		if blockedSkipped == "" && s.HomeDomain() == "" {
+			blockedSkipped = "the issuer advertises no home_domain to key the lookup on"
+		}
+		if blockedSkipped != "" {
+			unasked = append(unasked, "the malicious-domain blocklist ("+blockedSkipped+")")
+			undeterminedSources = append(undeterminedSources, "stellar.expert/blocked-domains")
+		} else if s.BlockedErr != "" {
+			unreachable = append(unreachable, "the malicious-domain blocklist")
+			undeterminedSources = append(undeterminedSources, "stellar.expert/blocked-domains")
+			f.Evidence = append(f.Evidence, Evidence{
+				Source:      "stellar.expert/blocked-domains",
+				URL:         s.BlockedURL,
+				Claim:       "not retrievable: " + s.BlockedErr,
+				RetrievedAt: NewCanonicalTime(s.BlockedAttemptedAt),
+				Attempted:   true,
+			})
+		}
 	}
 
-	if s.ExpertAssetErr != "" {
+	if reason := s.expertAssetNotApplicable(); reason != "" {
+		notApplicable = append(notApplicable, "stellar.expert/asset ("+reason+")")
+		f.Evidence = append(f.Evidence, Evidence{
+			Source:      "stellar.expert/asset",
+			URL:         s.ExpertAssetURL,
+			Claim:       "not applicable: " + reason,
+			RetrievedAt: NewCanonicalTime(s.ScannedAt),
+		})
+	} else if s.ExpertAssetErr != "" {
 		unreachable = append(unreachable, "the asset metadata")
 		undeterminedSources = append(undeterminedSources, "stellar.expert/asset")
 		f.Evidence = append(f.Evidence, Evidence{
@@ -414,6 +458,14 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 			"adverse signal is a curated listing or a blocklisted domain would " +
 			"look clear here. Treat the severity below as a floor rather than an " +
 			"answer." + listNote
+		return f, nil
+	}
+
+	if len(notApplicable) > 0 && s.Directory == nil && s.Blocked == nil && s.ExpertAsset == nil {
+		f.Reasoning = "Curated reputation sources are not applicable on this network: " +
+			strings.Join(notApplicable, "; ") +
+			". Because these sources do not cover this network, their absence is not a source failure and does not make this report undetermined." +
+			listNote
 		return f, nil
 	}
 

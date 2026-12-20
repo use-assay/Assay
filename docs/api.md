@@ -460,7 +460,10 @@ Status codes:
 
 Lists the trustlines an account holds and answers, per asset, with the asset's
 issuer-level severity and its holder-trustline finding — the per-wallet form
-of `?holder=` on the scan endpoint. **There is no aggregate or portfolio
+of `?holder=` on the scan endpoint. Exposure follows the server's configured
+network (`-network` / `ASSAY_NETWORK`, such as `testnet` or `pubnet`), reading
+the account's trustlines from that network's Horizon endpoint and scanning each
+held asset on the same network. **There is no aggregate or portfolio
 score:** every asset carries its own severity and its own undetermined flag,
 and an undetermined asset says nothing about any other asset on the page.
 

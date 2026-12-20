@@ -11,6 +11,8 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
+
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // This file reads a contract holder's balance of a classic asset (issue #619).
@@ -38,9 +40,6 @@ import (
 //
 //	LedgerEntryData      = [6: CONTRACT_DATA] ExtensionPoint(0), contract, key, durability, SCVal val
 //	val                  = SCV_MAP { "amount": SCV_I128, "authorized": SCV_BOOL, "clawback": SCV_BOOL }
-
-// strKeyVersionContract is the version byte of a contract strkey ('C').
-const strKeyVersionContract = 2 << 3 // 0x10
 
 // XDR discriminants used below.
 const (
@@ -88,7 +87,7 @@ type SACBalance struct {
 
 // contractIDBytes decodes a C… strkey to its 32-byte contract ID.
 func contractIDBytes(contract string) ([]byte, error) {
-	id, err := decodeStrKeyVersion(contract, strKeyVersionContract, "a contract")
+	id, err := decodeStrKeyVersion(contract, strkey.VersionContract, "a contract")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadContractID, err)
 	}

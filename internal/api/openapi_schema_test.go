@@ -35,6 +35,9 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		// unwrapped, so Report is the contract.
 		{"Report", reflect.TypeOf(mechanics.Report{})},
 		{"Asset", reflect.TypeOf(mechanics.Asset{})},
+		{"Distribution", reflect.TypeOf(mechanics.Distribution{})},
+		{"DistributionAccounts", reflect.TypeOf(mechanics.DistributionAccounts{})},
+		{"DistributionBalances", reflect.TypeOf(mechanics.DistributionBalances{})},
 		{"Evidence", reflect.TypeOf(mechanics.Evidence{})},
 		{"ClockSkew", reflect.TypeOf(clockskew.Observation{})},
 		{"Finding", reflect.TypeOf(mechanics.Finding{})},

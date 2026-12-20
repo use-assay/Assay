@@ -15,6 +15,7 @@ import (
 
 	"github.com/use-assay/assay/internal/api"
 	historystore "github.com/use-assay/assay/internal/history"
+	horizonpkg "github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/scan"
 	"github.com/use-assay/assay/internal/sep1"
@@ -113,6 +114,7 @@ func TestScheduledScanPublishesTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	scanner := scan.New()
+	scanner.Network = horizonpkg.PublicNet
 	// Serve a minimal stellar.toml for example.com without touching the
 	// network; the literal-host guard still sees a public domain name.
 	scanner.Toml = &sep1.Fetcher{HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {

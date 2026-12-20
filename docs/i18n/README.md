@@ -19,6 +19,32 @@ the translation. A translation is **stale** when the English source has changed
 since the recorded commit; the note says so explicitly rather than implying
 that an old translation still describes the current code.
 
+## Web UI
+
+The scanner UI (`internal/api/ui/index.html`) carries its strings in one
+`MESSAGES` object with a catalog per language, and picks the language from
+`?lang=`, then `navigator.languages`, then English; a switcher on the page
+writes the choice back to `?lang=`. The French and Spanish catalogs follow the
+glossaries above (source commit `8ddcb44`), keeping the English state term in
+parentheses the first time it appears in a string. Severity, accountability
+and state identifiers are API values and are never translated; only their
+descriptions are.
+
+| Language | UI catalog | Source commit |
+| --- | --- | --- |
+| Français | `internal/api/ui/index.html` → `MESSAGES.fr` | `1128a0a` |
+| Español | `internal/api/ui/index.html` → `MESSAGES.es` | `1128a0a` |
+
+The source commit is the English UI text the catalog was translated from, as
+for the documents above. `go test ./internal/api/ -run UI` fails when a
+catalog is missing a key that English has (or has one English lacks), when a
+placeholder differs, when a state term drifts from the glossary, or when this
+table loses a row. It cannot tell that an English string changed meaning
+since the recorded commit: when you change an English string, update the
+French and Spanish strings in the same pull request and move this commit
+forward. `scripts/check-translations.sh` reads only the four-column table
+above and skips this one.
+
 ## Checking for stale translations
 
 `scripts/check-translations.sh` (`make check-translations`) computes what the

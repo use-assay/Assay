@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	historystore "github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -133,5 +136,26 @@ func TestHistoryEndpointReportsConfiguredRetention(t *testing.T) {
 	}
 	if body.Retention != 7 {
 		t.Fatalf("retention = %d, want the configured 7", body.Retention)
+	}
+}
+
+// TestOpenHistoryForNetworkRefusesWrongNetwork verifies serve's history loader
+// refuses a testnet history log when opened for a pubnet server.
+func TestOpenHistoryForNetworkRefusesWrongNetwork(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	ts, err := openHistoryForNetwork(path, 4, string(horizon.TestNet))
+	if err != nil {
+		t.Fatalf("openHistoryForNetwork(testnet): %v", err)
+	}
+	if err := ts.Append(retentionObs(1)); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if err := ts.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	_, err = openHistoryForNetwork(path, 4, string(horizon.PublicNet))
+	if !errors.Is(err, historystore.ErrNetworkMismatch) {
+		t.Fatalf("openHistoryForNetwork(pubnet) on testnet log: err = %v, want ErrNetworkMismatch", err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,55 +40,9 @@ func expectedSchemaVersion(t *testing.T, html string) int {
 	return got
 }
 
-func TestCheckLabelMatchesEngineChecks(t *testing.T) {
-	src, err := os.ReadFile("ui/index.html")
-	if err != nil {
-		t.Fatalf("read ui/index.html: %v", err)
-	}
-
-	object := regexp.MustCompile(`(?s)const CHECK_LABEL = \{(.*?)\n\};`).FindSubmatch(src)
-	if len(object) != 2 {
-		t.Fatal("ui/index.html does not contain a recognizable CHECK_LABEL object")
-	}
-	keyPattern := regexp.MustCompile(`(?m)^\s*(?:'([^']+)'|([A-Za-z_$][A-Za-z0-9_$]*))\s*:`)
-	labels := make(map[string]struct{})
-	for _, match := range keyPattern.FindAllSubmatch(object[1], -1) {
-		key := match[1]
-		if len(key) == 0 {
-			key = match[2]
-		}
-		labels[string(key)] = struct{}{}
-	}
-
-	// TrustlineCheck runs only for holder scans and is intentionally absent from
-	// mechanics.NewEngine's issuer-only default check set.
-	holderOnlyChecks := []string{"trustline"}
-	expected := append(mechanics.NewEngine().CheckIDs(), holderOnlyChecks...)
-	checks := make(map[string]struct{}, len(expected))
-	for _, id := range expected {
-		checks[id] = struct{}{}
-	}
-
-	var missingLabels, staleLabels []string
-	for id := range checks {
-		if _, ok := labels[id]; !ok {
-			missingLabels = append(missingLabels, id)
-		}
-	}
-	for id := range labels {
-		if _, ok := checks[id]; !ok {
-			staleLabels = append(staleLabels, id)
-		}
-	}
-	sort.Strings(missingLabels)
-	sort.Strings(staleLabels)
-	if len(missingLabels) > 0 {
-		t.Errorf("CHECK_LABEL is missing engine check IDs: %s", strings.Join(missingLabels, ", "))
-	}
-	if len(staleLabels) > 0 {
-		t.Errorf("CHECK_LABEL contains IDs with no engine check: %s", strings.Join(staleLabels, ", "))
-	}
-}
+// The check-ID descriptions that used to live in CHECK_LABEL are the check.*
+// catalog keys now; TestUICatalogCheckLabelsMatchEngineChecks in
+// ui_i18n_test.go keeps them in step with the engine.
 
 // TestUIIndexBuildsDOMWithoutInnerHTML enforces the invariant issue #418
 // established: issuer-controlled strings (directory name, domain, toml claims)
@@ -146,8 +99,8 @@ func TestUIIndexRendersUndeterminedAsFloor(t *testing.T) {
 		{"handles report shapes without the field", "Array.isArray(raw)"},
 		{"renders the undetermined state in its own panel", "el('section', 'degraded')"},
 		{"names each undetermined check", "checkLabel(id)"},
-		{"falls back when no check is named", "did not name the check that failed"},
-		{"states that severity is a floor", "The severity shown is a floor, not an answer"},
+		{"falls back when no check is named", "t('degraded.unnamed')"},
+		{"states that severity is a floor", "t('degraded.floor')"},
 		{"marks the severity card as a floor", "sevCard.classList.add('floor')"},
 	} {
 		if !strings.Contains(html, want.needle) {
@@ -166,6 +119,8 @@ func TestUIIndexRendersUndeterminedAsFloor(t *testing.T) {
 			t.Errorf("ui/index.html still carries the old undetermined wording %q; it must name the check and call the severity a floor", gone)
 		}
 	}
+	// The wording itself is checked in every language by
+	// TestUICatalogStateTermsMatchGlossary.
 
 }
 
@@ -177,10 +132,10 @@ func TestUIIndexRendersNetworkAndClockSkew(t *testing.T) {
 	html := string(src)
 	for _, needle := range []string{
 		"networkPanel(rep.network)",
-		"Network read",
+		"t('network.heading')",
 		"clockSkewPanel(rep.clock_skews)",
-		"Upstream clock skew detected.",
-		"Observation timestamps were not changed.",
+		"t('skew.title')",
+		"t('skew.note')",
 	} {
 		if !strings.Contains(html, needle) {
 			t.Errorf("ui/index.html does not render %q", needle)
@@ -207,7 +162,7 @@ func TestUIIndexPinsReportSchemaVersion(t *testing.T) {
 		{"checks every scan body before rendering it", "body.schema_version !== EXPECTED_SCHEMA_VERSION"},
 		{"stops the form on a mismatch", "input.disabled = true"},
 		{"offers a reload", "window.location.reload()"},
-		{"says the page is out of date", "This page is out of date."},
+		{"says the page is out of date", "t('reload.title')"},
 	} {
 		if !strings.Contains(html, want.needle) {
 			t.Errorf("ui/index.html no longer %s (missing %q)", want.name, want.needle)
@@ -320,7 +275,7 @@ func TestUISchemaMismatchServed(t *testing.T) {
 			for _, needle := range []string{
 				"meta.schema_version !== EXPECTED_SCHEMA_VERSION",
 				"body.schema_version !== EXPECTED_SCHEMA_VERSION",
-				"This page is out of date.",
+				"t('reload.title')",
 				"window.location.reload()",
 				"input.disabled = true",
 			} {
@@ -348,9 +303,9 @@ func TestUIIndexShowsWhyAndDetails(t *testing.T) {
 		"undetermined_rate",
 		"scanner_bound",
 		"observation_window_start",
-		"Source that caused it",
-		"Report details",
-		"Why: ",
+		"t('degraded.source'",
+		"t('details.heading')",
+		"t('acc.why'",
 	} {
 		if !strings.Contains(html, needle) {
 			t.Errorf("ui/index.html does not render %q", needle)

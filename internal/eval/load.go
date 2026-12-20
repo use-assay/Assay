@@ -62,6 +62,17 @@ func LoadSubject(fixturesDir, dir string) (*mechanics.Subject, error) {
 		ScannedAt:     fixtureTime,
 	}
 
+	// If the fixture's metadata.json explicitly declares testnet, stamp
+	// Network so testnet-specific rules (horizon URLs, not-applicable
+	// reputation sources) run on testnet corpus subjects. Pubnet subjects keep
+	// Network empty so pre-network-binding fixture hashes remain unchanged.
+	var meta struct {
+		Network string `json:"network"`
+	}
+	if err := readJSON(filepath.Join(base, "metadata.json"), &meta); err == nil && meta.Network == "testnet" {
+		s.Network = horizon.TestNet
+	}
+
 	// account.json is required unless an account.404 marker is present, which
 	// signals that the issuer account has been merged (the live scanner would
 	// receive a 404 from /accounts and set IssuerMerged=true).

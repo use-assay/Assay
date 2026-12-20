@@ -13,3 +13,8 @@ internal/api/testdata/*.json text eol=lf
 # match. Force LF for all Markdown so the test passes on every platform.
 docs/**/*.md text eol=lf
 *.md text eol=lf
+
+# The UI's inline <script> and <style> are pinned by SHA-256 in the
+# Content-Security-Policy (internal/api/csp.go). CRLF on checkout changes the
+# bytes, so a Windows clone would compute different hashes and panic at init.
+internal/api/ui/index.html text eol=lf

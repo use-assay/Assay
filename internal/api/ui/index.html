@@ -162,29 +162,45 @@
                        color: var(--accent); margin: 0 0 .5rem; font-weight: 700; }
   .trustline-holder { font-family: ui-monospace, monospace; font-size: .8rem;
                       color: var(--muted); margin-top: .35rem; overflow-wrap: anywhere; }
+  /* Language switcher (#620). The page is usable in English, French and
+     Spanish; the choice is part of the URL (?lang=) so a shared link opens in
+     the language it was shared in. */
+  .head-row { display: flex; justify-content: space-between; align-items: baseline;
+              gap: 1rem; flex-wrap: wrap; }
+  .lang-switch { display: flex; align-items: baseline; gap: .4rem; }
+  .lang-switch label { display: inline; margin: 0; }
+  .lang-switch select { padding: .3rem .5rem; font: inherit; font-size: .85rem;
+                        background: var(--bg); color: var(--fg);
+                        border: 1px solid var(--line); border-radius: 6px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Assay</h1>
-  <p class="tagline">Can the issuer of this asset freeze or take your balance? Answered from the ledger's own rules.</p>
+  <div class="head-row">
+    <h1>Assay</h1>
+    <div class="lang-switch">
+      <label for="lang" data-i18n="lang.label"></label>
+      <select id="lang"></select>
+    </div>
+  </div>
+  <p class="tagline" data-i18n="tagline"></p>
 
   <div id="compat" role="alert"></div>
 
   <form id="f">
     <div class="field">
-      <label for="asset">Asset (CODE-ISSUER)</label>
+      <label for="asset" data-i18n="form.asset.label"></label>
       <input id="asset" name="asset" spellcheck="false" autocomplete="off"
-             placeholder="CODE-GISSUER…">
+             data-i18n-placeholder="form.asset.placeholder">
     </div>
     <div class="field">
-      <label for="holder">Your account <span class="optional">(optional — G… address, 56 characters)</span></label>
+      <label for="holder"><span data-i18n="form.holder.label"></span> <span class="optional" data-i18n="form.holder.optional"></span></label>
       <input id="holder" name="holder" spellcheck="false" autocomplete="off"
-             placeholder="GADDRESS… (optional)">
+             data-i18n-placeholder="form.holder.placeholder">
     </div>
-    <button id="go" type="submit">Scan</button>
+    <button id="go" type="submit" data-i18n="form.scan"></button>
   </form>
-  <p class="examples">Try:
+  <p class="examples"><span data-i18n="examples.try"></span>
     <button type="button" class="ex" data-a="AQUA-GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA">AQUA (clear)</button>
     <button type="button" class="ex" data-a="USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN">USDC (medium)</button>
     <button type="button" class="ex" data-a="USDZ-GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR">USDZ (high)</button>
@@ -193,19 +209,449 @@
 
   <div id="out" aria-live="polite"></div>
 
-  <footer>
-    Severity describes issuer <strong>capability</strong> only and is never adjusted
-    by reputation. Accountability is reported separately. Reputation data is
-    consumed from StellarExpert and attributed, never re-derived.
-  </footer>
+  <footer id="footer"></footer>
 </main>
 
 <script>
+// MESSAGES holds every user-visible string on this page, one catalog per
+// language (#620). English is authoritative; fr and es follow the translated
+// glossaries in docs/i18n/, keeping the English state term in parentheses the
+// first time it appears. Severity, accountability and state identifiers are
+// API values and are rendered as they arrive: only their descriptions are
+// translated here.
+//
+// Format, enforced by internal/api/ui_test.go: one "key": "value" entry per
+// line, values as double-quoted strings, and the same keys and {placeholders}
+// in every catalog. Placeholders are filled by t() as plain text.
+const MESSAGES = {
+  en: {
+    'lang.name': "English",
+    'lang.label': "Language",
+    'page.title': "Assay — Stellar asset trap scanner",
+    'tagline': "Can the issuer of this asset freeze or take your balance? Answered from the ledger's own rules.",
+    'form.asset.label': "Asset (CODE-ISSUER)",
+    'form.asset.placeholder': "CODE-GISSUER…",
+    'form.holder.label': "Your account",
+    'form.holder.optional': "(optional — G… address, 56 characters)",
+    'form.holder.placeholder': "GADDRESS… (optional)",
+    'form.scan': "Scan",
+    'examples.try': "Try:",
+    'footer.text': "Severity describes issuer {capability} only and is never adjusted by reputation. Accountability is reported separately. Reputation data is consumed from StellarExpert and attributed, never re-derived.",
+    'footer.capability': "capability",
+    'punct.colon': ": ",
+    'sev.clear': "The issuer holds no authorization flags.",
+    'sev.low': "The issuer controls who may hold this asset.",
+    'sev.medium': "The issuer can freeze an existing balance.",
+    'sev.high': "The issuer can confiscate an existing balance.",
+    'sev.critical': "Escalated by a curated malicious listing.",
+    'sev.unevaluated': "The issuer authorization flags were never read. This is not a clean result.",
+    'acc.verified': "A named domain publicly claims this asset (reciprocal SEP-1).",
+    'acc.unverified': "The advertised domain did not confirm this asset.",
+    'acc.unknown': "The issuer advertises no domain to verify.",
+    'check.capability': "the issuer authorization flags on the ledger",
+    'check.reputation': "StellarExpert curated listings and blocked domains",
+    'check.sep1-domain': "the issuer stellar.toml",
+    'check.mutability': "whether the issuer flags can still change",
+    'check.trustline': "the holder trustline flags",
+    'age.s': "{n}s before scan",
+    'age.m': "{n}m before scan",
+    'age.h': "{n}h before scan",
+    'age.d': "{n}d before scan",
+    'time.unknown': "unknown time",
+    'yes': "yes",
+    'no': "no",
+    'reload.title': "This page is out of date.",
+    'reload.body': "{detail} Reload to fetch the version that matches this API.",
+    'reload.button': "Reload",
+    'compat.server': "The server reports report schema {got}; this page expects {want}.",
+    'compat.body': "The server returned report schema {got}; this page expects {want}.",
+    'compat.unconfirmed': "Could not confirm the API version ({error}). A scan will check it before rendering.",
+    'holder.invalid': "Must be a G… address (G followed by 55 uppercase letters and digits 2–7).",
+    'holder.invalidFallback': "Invalid holder address.",
+    'scan.scanning': "Scanning…",
+    'scan.failed': "Could not scan.",
+    'scan.notSafety': "This is not a safety result. Assay reports only what it fetched.",
+    'request.failed': "Request failed.",
+    'request.notJSON': "Response was not valid JSON (HTTP {status}).",
+    'request.id': "Request id: {id}",
+    'render.failed': "Could not render this scan.",
+    'render.mismatch': "The report schema does not match this page, so its fields cannot be trusted here.",
+    'stale.title': "Stale verdict.",
+    'stale.defaultReason': "This observation is older than the policy window.",
+    'stale.note': "A stale verdict was complete when made, but cannot be relied on as a current answer.",
+    'reasoning.heading': "Per-mechanic reasoning",
+    'trustline.heading': "Holder trustline",
+    'trustline.account': "Account: {holder}",
+    'trustline.none': "No trustline finding returned for this holder.",
+    'network.heading': "Network read",
+    'skew.title': "Upstream clock skew detected.",
+    'skew.note': "An upstream Date header differs from the scanner clock by more than five minutes. Observation timestamps were not changed.",
+    'skew.upstream': "upstream",
+    'skew.line': " — upstream time {server}, scanner time {observed} ({seconds} seconds)",
+    'degraded.headline': "Undetermined — this is not a clean result",
+    'degraded.lead': "At least one check could not complete, so this report is incomplete. A missing answer is not a clean answer: a source that did not respond could have hidden exactly the danger this scan exists to find.",
+    'degraded.couldNot': "Could not complete:",
+    'degraded.unnamed': "an unnamed check — this report did not name the check that failed.",
+    'degraded.sourceOne': "{source} ({n} check)",
+    'degraded.sourceMany': "{source} ({n} checks)",
+    'degraded.source': "Source that caused it: {sources}",
+    'degraded.rate': "Undetermined rate: {rate}",
+    'degraded.floor': "The severity shown is a floor, not an answer: it is the least the checks that did run establish, and a check that could not complete could only add to it. Do not read this level as a complete verdict.",
+    'details.heading': "Report details",
+    'details.accReason': "Accountability reason",
+    'details.bySource': "Undetermined by source",
+    'details.rate': "Undetermined rate",
+    'details.bound': "Scanner bound",
+    'details.version': "Scanner version",
+    'details.window': "Observation window",
+    'sev.heading': "Severity — issuer capability",
+    'floor.strong': "This level is a floor.",
+    'floor.body': "A check could not complete, so the issuer can do at least this much; a source that did not answer could make the true level higher.",
+    'unevaluated.strong': "Not evaluated.",
+    'unevaluated.body': "The issuer authorization flags were never read. This is not the same as clear — no capability statement exists for this asset.",
+    'staleCard.strong': "Stale.",
+    'staleCard.body': "This verdict was complete when made but is older than the freshness policy window and cannot be relied on as a current answer.",
+    'escalated': "Escalated from {base} by curated reputation evidence.",
+    'acc.heading': "Accountability — who stands behind it",
+    'acc.why': "Why: {reason}",
+    'acc.separate': "Reported separately. It never changes the severity.",
+    'findings.none': "No mechanics were found for this asset.",
+    'finding.escalation': "escalation",
+    'evidence.retrievedAge': "Retrieved {age} — {time}",
+    'evidence.retrieved': "Retrieved {time}",
+    'attest.heading': "Attestation arguments",
+    'attest.unavailable': "Attestation unavailable: {reason}",
+    'attest.refused': "Not attestable.",
+    'attest.refusedDefault': "This scan cannot be attested on-chain.",
+    'attest.severity': "Severity",
+    'attest.flags': "Flags",
+    'attest.mechanics': "Mechanics",
+    'attest.checks': "Check set",
+    'attest.network': "Network",
+    'attest.preimage': "Preimage (the bytes hashed to produce evidence_hash):",
+    'history.heading': "Observation history",
+    'history.unavailable': "History is unavailable: {reason}",
+    'history.empty': "No observations recorded for this asset. An asset that has never been scanned has an empty history, which is different from an unknown or failing one.",
+    'history.one': "One observation recorded. A transition is the difference between two points in time, so there is nothing to compare against yet — this is not \"no change\".",
+    'history.truncated': "Possibly truncated: the {count} observations shown equal the retention cap of {retention}. Once the cap is reached the oldest observation is evicted first, so earlier history may be unavailable.",
+    'obs.completeness': "Completeness: {value}",
+    'obs.complete': "complete",
+    'obs.undetermined': "undetermined — {checks}",
+    'obs.unnamed': "an unnamed check",
+    'obs.base': " · base severity {severity}",
+    'transition.unknown': "Unknown change",
+    'transition.missing': "No transition",
+    'transition.change': "Change",
+    'transition.added': "added {names}",
+    'transition.removed': "removed {names}",
+    'transition.severity': "severity {before} → {after}",
+    'transition.none': "no capability change",
+  },
+  fr: {
+    'lang.name': "Français",
+    'lang.label': "Langue",
+    'page.title': "Assay — détecteur de pièges des actifs Stellar",
+    'tagline': "L'émetteur de cet actif peut-il geler ou prendre votre solde ? Réponse tirée des règles mêmes du ledger.",
+    'form.asset.label': "Actif (CODE-ÉMETTEUR)",
+    'form.asset.placeholder': "CODE-G… (émetteur)",
+    'form.holder.label': "Votre compte",
+    'form.holder.optional': "(facultatif — adresse G…, 56 caractères)",
+    'form.holder.placeholder': "GADRESSE… (facultatif)",
+    'form.scan': "Scanner",
+    'examples.try': "Essayez :",
+    'footer.text': "La sévérité décrit uniquement la {capability} de l'émetteur et n'est jamais ajustée selon la réputation. La responsabilité est rapportée séparément. Les données de réputation proviennent de StellarExpert et sont attribuées, jamais re-dérivées.",
+    'footer.capability': "capacité",
+    'punct.colon': " : ",
+    'sev.clear': "L'émetteur ne détient aucun flag d'autorisation.",
+    'sev.low': "L'émetteur contrôle qui peut détenir cet actif.",
+    'sev.medium': "L'émetteur peut geler un solde existant.",
+    'sev.high': "L'émetteur peut confisquer un solde existant.",
+    'sev.critical': "Escaladé par une liste curatée d'émetteurs malveillants.",
+    'sev.unevaluated': "Les flags d'autorisation de l'émetteur n'ont jamais été lus (unevaluated). Ce n'est pas un résultat propre.",
+    'acc.verified': "Un domaine nommé revendique publiquement cet actif (SEP-1 réciproque).",
+    'acc.unverified': "Le domaine annoncé n'a pas confirmé cet actif.",
+    'acc.unknown': "L'émetteur n'annonce aucun domaine à vérifier.",
+    'check.capability': "les flags d'autorisation de l'émetteur sur le ledger",
+    'check.reputation': "les listes curatées et les domaines bloqués de StellarExpert",
+    'check.sep1-domain': "le stellar.toml de l'émetteur",
+    'check.mutability': "si les flags de l'émetteur peuvent encore changer",
+    'check.trustline': "les flags de la trustline du détenteur",
+    'age.s': "{n} s avant le scan",
+    'age.m': "{n} min avant le scan",
+    'age.h': "{n} h avant le scan",
+    'age.d': "{n} j avant le scan",
+    'time.unknown': "heure inconnue",
+    'yes': "oui",
+    'no': "non",
+    'reload.title': "Cette page n'est plus à jour.",
+    'reload.body': "{detail} Rechargez pour obtenir la version qui correspond à cette API.",
+    'reload.button': "Recharger",
+    'compat.server': "Le serveur annonce le schéma de rapport {got} ; cette page attend {want}.",
+    'compat.body': "Le serveur a renvoyé le schéma de rapport {got} ; cette page attend {want}.",
+    'compat.unconfirmed': "Impossible de confirmer la version de l'API ({error}). Un scan la vérifiera avant l'affichage.",
+    'holder.invalid': "Doit être une adresse G… (G suivi de 55 caractères : lettres majuscules et chiffres de 2 à 7).",
+    'holder.invalidFallback': "Adresse de détenteur invalide.",
+    'scan.scanning': "Scan en cours…",
+    'scan.failed': "Impossible de scanner.",
+    'scan.notSafety': "Ce n'est pas un résultat de sûreté. Assay ne rapporte que ce qu'il a récupéré.",
+    'request.failed': "La requête a échoué.",
+    'request.notJSON': "La réponse n'était pas du JSON valide (HTTP {status}).",
+    'request.id': "Identifiant de requête : {id}",
+    'render.failed': "Impossible d'afficher ce scan.",
+    'render.mismatch': "Le schéma du rapport ne correspond pas à cette page ; ses champs ne sont donc pas fiables ici.",
+    'stale.title': "Verdict expiré (stale).",
+    'stale.defaultReason': "Cette observation est plus ancienne que la fenêtre de politique.",
+    'stale.note': "Un verdict expiré était complet au moment où il a été produit, mais on ne peut pas s'y fier comme réponse actuelle.",
+    'reasoning.heading': "Raisonnement par mécanique",
+    'trustline.heading': "Trustline du détenteur",
+    'trustline.account': "Compte : {holder}",
+    'trustline.none': "Aucune constatation de trustline renvoyée pour ce détenteur.",
+    'network.heading': "Réseau lu",
+    'skew.title': "Décalage d'horloge en amont détecté.",
+    'skew.note': "Un en-tête Date en amont diffère de l'horloge du scanner de plus de cinq minutes. Les horodatages des observations n'ont pas été modifiés.",
+    'skew.upstream': "amont",
+    'skew.line': " — heure en amont {server}, heure du scanner {observed} ({seconds} secondes)",
+    'degraded.headline': "Indéterminé (undetermined) — ce n'est pas un résultat propre",
+    'degraded.lead': "Au moins une vérification n'a pas pu se terminer, ce rapport est donc incomplet. Une réponse manquante n'est pas une réponse propre : une source qui n'a pas répondu aurait pu cacher exactement le danger que ce scan existe pour trouver.",
+    'degraded.couldNot': "N'ont pas pu se terminer :",
+    'degraded.unnamed': "une vérification non nommée — ce rapport n'a pas nommé la vérification en échec.",
+    'degraded.sourceOne': "{source} ({n} vérification)",
+    'degraded.sourceMany': "{source} ({n} vérifications)",
+    'degraded.source': "Source en cause : {sources}",
+    'degraded.rate': "Taux d'indétermination (undetermined) : {rate}",
+    'degraded.floor': "La sévérité affichée est un plancher, pas une réponse : c'est le minimum qu'établissent les vérifications qui ont abouti, et une vérification qui n'a pas pu se terminer ne pourrait que l'augmenter. Ne lisez pas ce niveau comme un verdict complet.",
+    'details.heading': "Détails du rapport",
+    'details.accReason': "Raison de la responsabilité",
+    'details.bySource': "Indéterminé par source",
+    'details.rate': "Taux d'indétermination",
+    'details.bound': "Scanner lié",
+    'details.version': "Version du scanner",
+    'details.window': "Fenêtre d'observation",
+    'sev.heading': "Sévérité — capacité de l'émetteur",
+    'floor.strong': "Ce niveau est un plancher.",
+    'floor.body': "Une vérification n'a pas pu se terminer : l'émetteur peut faire au moins ceci, et une source qui n'a pas répondu pourrait rendre le niveau réel plus élevé.",
+    'unevaluated.strong': "Non évalué (unevaluated).",
+    'unevaluated.body': "Les flags d'autorisation de l'émetteur n'ont jamais été lus. Ce n'est pas la même chose que clear — aucune affirmation de capacité n'existe pour cet actif.",
+    'staleCard.strong': "Expiré (stale).",
+    'staleCard.body': "Ce verdict était complet au moment où il a été produit, mais il est plus ancien que la fenêtre de la politique de fraîcheur et on ne peut pas s'y fier comme réponse actuelle.",
+    'escalated': "Escaladé depuis {base} par des preuves de réputation curatées.",
+    'acc.heading': "Responsabilité — qui en répond",
+    'acc.why': "Pourquoi : {reason}",
+    'acc.separate': "Rapportée séparément. Elle ne change jamais la sévérité.",
+    'findings.none': "Aucune mécanique n'a été trouvée pour cet actif.",
+    'finding.escalation': "escalade",
+    'evidence.retrievedAge': "Récupéré {age} — {time}",
+    'evidence.retrieved': "Récupéré {time}",
+    'attest.heading': "Arguments d'attestation",
+    'attest.unavailable': "Attestation indisponible : {reason}",
+    'attest.refused': "Non attestable.",
+    'attest.refusedDefault': "Ce scan ne peut pas être attesté on-chain.",
+    'attest.severity': "Sévérité",
+    'attest.flags': "Flags",
+    'attest.mechanics': "Mécaniques",
+    'attest.checks': "Ensemble de vérifications",
+    'attest.network': "Réseau",
+    'attest.preimage': "Préimage (les octets hachés pour produire evidence_hash) :",
+    'history.heading': "Historique des observations",
+    'history.unavailable': "L'historique est indisponible : {reason}",
+    'history.empty': "Aucune observation enregistrée pour cet actif. Un actif jamais scanné a un historique vide, ce qui est différent d'un historique inconnu ou en échec.",
+    'history.one': "Une observation enregistrée. Une transition est la différence entre deux instants : il n'y a donc encore rien à comparer — ce n'est pas « aucun changement ».",
+    'history.truncated': "Peut-être tronqué : les {count} observations affichées atteignent le plafond de rétention de {retention}. Une fois ce plafond atteint, l'observation la plus ancienne est évincée en premier ; l'historique antérieur peut donc être indisponible.",
+    'obs.completeness': "Complétude : {value}",
+    'obs.complete': "complet",
+    'obs.undetermined': "indéterminé (undetermined) — {checks}",
+    'obs.unnamed': "une vérification non nommée",
+    'obs.base': " · sévérité de base {severity}",
+    'transition.unknown': "Changement inconnu",
+    'transition.missing': "Aucune transition",
+    'transition.change': "Changement",
+    'transition.added': "ajouté {names}",
+    'transition.removed': "retiré {names}",
+    'transition.severity': "sévérité {before} → {after}",
+    'transition.none': "aucun changement de capacité",
+  },
+  es: {
+    'lang.name': "Español",
+    'lang.label': "Idioma",
+    'page.title': "Assay — detector de trampas en activos Stellar",
+    'tagline': "¿Puede el emisor de este activo congelar o quitarle su saldo? Respondido a partir de las propias reglas del ledger.",
+    'form.asset.label': "Activo (CÓDIGO-EMISOR)",
+    'form.asset.placeholder': "CÓDIGO-G… (emisor)",
+    'form.holder.label': "Su cuenta",
+    'form.holder.optional': "(opcional — dirección G…, 56 caracteres)",
+    'form.holder.placeholder': "GDIRECCIÓN… (opcional)",
+    'form.scan': "Escanear",
+    'examples.try': "Pruebe:",
+    'footer.text': "La severidad describe solo la {capability} del emisor y nunca se ajusta por reputación. La responsabilidad se informa por separado. Los datos de reputación se consumen de StellarExpert y se atribuyen, nunca se vuelven a derivar.",
+    'footer.capability': "capacidad",
+    'punct.colon': ": ",
+    'sev.clear': "El emisor no tiene ningún flag de autorización.",
+    'sev.low': "El emisor controla quién puede tener este activo.",
+    'sev.medium': "El emisor puede congelar un saldo existente.",
+    'sev.high': "El emisor puede confiscar un saldo existente.",
+    'sev.critical': "Escalado por un listado curado de emisores maliciosos.",
+    'sev.unevaluated': "Los flags de autorización del emisor nunca se leyeron (unevaluated). Esto no es un resultado limpio.",
+    'acc.verified': "Un dominio nombrado reclama públicamente este activo (SEP-1 recíproco).",
+    'acc.unverified': "El dominio anunciado no confirmó este activo.",
+    'acc.unknown': "El emisor no anuncia ningún dominio que verificar.",
+    'check.capability': "los flags de autorización del emisor en el ledger",
+    'check.reputation': "los listados curados y dominios bloqueados de StellarExpert",
+    'check.sep1-domain': "el stellar.toml del emisor",
+    'check.mutability': "si los flags del emisor aún pueden cambiar",
+    'check.trustline': "los flags de la trustline del tenedor",
+    'age.s': "{n} s antes del escaneo",
+    'age.m': "{n} min antes del escaneo",
+    'age.h': "{n} h antes del escaneo",
+    'age.d': "{n} d antes del escaneo",
+    'time.unknown': "hora desconocida",
+    'yes': "sí",
+    'no': "no",
+    'reload.title': "Esta página está desactualizada.",
+    'reload.body': "{detail} Recargue para obtener la versión que corresponde a esta API.",
+    'reload.button': "Recargar",
+    'compat.server': "El servidor indica el esquema de informe {got}; esta página espera {want}.",
+    'compat.body': "El servidor devolvió el esquema de informe {got}; esta página espera {want}.",
+    'compat.unconfirmed': "No se pudo confirmar la versión de la API ({error}). Un escaneo la comprobará antes de mostrar el resultado.",
+    'holder.invalid': "Debe ser una dirección G… (G seguida de 55 caracteres: letras mayúsculas y dígitos del 2 al 7).",
+    'holder.invalidFallback': "Dirección de tenedor no válida.",
+    'scan.scanning': "Escaneando…",
+    'scan.failed': "No se pudo escanear.",
+    'scan.notSafety': "Esto no es un resultado de seguridad. Assay solo informa de lo que obtuvo.",
+    'request.failed': "La solicitud falló.",
+    'request.notJSON': "La respuesta no era JSON válido (HTTP {status}).",
+    'request.id': "Id de solicitud: {id}",
+    'render.failed': "No se pudo mostrar este escaneo.",
+    'render.mismatch': "El esquema del informe no coincide con esta página, así que sus campos no son fiables aquí.",
+    'stale.title': "Veredicto caducado (stale).",
+    'stale.defaultReason': "Esta observación es más antigua que la ventana de la política.",
+    'stale.note': "Un veredicto caducado estaba completo cuando se produjo, pero no se puede confiar en él como respuesta actual.",
+    'reasoning.heading': "Razonamiento por mecánica",
+    'trustline.heading': "Trustline del tenedor",
+    'trustline.account': "Cuenta: {holder}",
+    'trustline.none': "No se devolvió ningún hallazgo de trustline para este tenedor.",
+    'network.heading': "Red leída",
+    'skew.title': "Desfase de reloj detectado en origen.",
+    'skew.note': "Una cabecera Date de origen difiere del reloj del escáner en más de cinco minutos. Las marcas de tiempo de las observaciones no se modificaron.",
+    'skew.upstream': "origen",
+    'skew.line': " — hora de origen {server}, hora del escáner {observed} ({seconds} segundos)",
+    'degraded.headline': "Indeterminado (undetermined) — esto no es un resultado limpio",
+    'degraded.lead': "Al menos una comprobación no pudo completarse, así que este informe está incompleto. Una respuesta que falta no es una respuesta limpia: una fuente que no respondió podría haber ocultado exactamente el peligro que este escaneo existe para encontrar.",
+    'degraded.couldNot': "No se pudieron completar:",
+    'degraded.unnamed': "una comprobación sin nombre — este informe no nombró la comprobación que falló.",
+    'degraded.sourceOne': "{source} ({n} comprobación)",
+    'degraded.sourceMany': "{source} ({n} comprobaciones)",
+    'degraded.source': "Fuente que lo causó: {sources}",
+    'degraded.rate': "Tasa de indeterminación (undetermined): {rate}",
+    'degraded.floor': "La severidad mostrada es un suelo, no una respuesta: es lo mínimo que establecen las comprobaciones que sí se ejecutaron, y una comprobación que no pudo completarse solo podría aumentarla. No lea este nivel como un veredicto completo.",
+    'details.heading': "Detalles del informe",
+    'details.accReason': "Motivo de la responsabilidad",
+    'details.bySource': "Indeterminado por fuente",
+    'details.rate': "Tasa de indeterminación",
+    'details.bound': "Escáner vinculado",
+    'details.version': "Versión del escáner",
+    'details.window': "Ventana de observación",
+    'sev.heading': "Severidad — capacidad del emisor",
+    'floor.strong': "Este nivel es un suelo.",
+    'floor.body': "Una comprobación no pudo completarse: el emisor puede hacer al menos esto, y una fuente que no respondió podría hacer que el nivel real fuera más alto.",
+    'unevaluated.strong': "No evaluado (unevaluated).",
+    'unevaluated.body': "Los flags de autorización del emisor nunca se leyeron. Esto no es lo mismo que clear — no existe ninguna afirmación de capacidad para este activo.",
+    'staleCard.strong': "Caducado (stale).",
+    'staleCard.body': "Este veredicto estaba completo cuando se produjo, pero es más antiguo que la ventana de la política de frescura y no se puede confiar en él como respuesta actual.",
+    'escalated': "Escalado desde {base} por evidencia de reputación curada.",
+    'acc.heading': "Responsabilidad — quién responde por él",
+    'acc.why': "Por qué: {reason}",
+    'acc.separate': "Se informa por separado. Nunca cambia la severidad.",
+    'findings.none': "No se encontraron mecánicas para este activo.",
+    'finding.escalation': "escalada",
+    'evidence.retrievedAge': "Obtenido {age} — {time}",
+    'evidence.retrieved': "Obtenido {time}",
+    'attest.heading': "Argumentos de atestación",
+    'attest.unavailable': "Atestación no disponible: {reason}",
+    'attest.refused': "No atestable.",
+    'attest.refusedDefault': "Este escaneo no puede atestarse on-chain.",
+    'attest.severity': "Severidad",
+    'attest.flags': "Flags",
+    'attest.mechanics': "Mecánicas",
+    'attest.checks': "Conjunto de comprobaciones",
+    'attest.network': "Red",
+    'attest.preimage': "Preimagen (los bytes cuyo hash produce evidence_hash):",
+    'history.heading': "Historial de observaciones",
+    'history.unavailable': "El historial no está disponible: {reason}",
+    'history.empty': "No hay observaciones registradas para este activo. Un activo que nunca se ha escaneado tiene un historial vacío, lo que es distinto de uno desconocido o fallido.",
+    'history.one': "Una observación registrada. Una transición es la diferencia entre dos momentos, así que aún no hay nada con qué comparar — esto no es «sin cambios».",
+    'history.truncated': "Posiblemente truncado: las {count} observaciones mostradas alcanzan el límite de retención de {retention}. Una vez alcanzado el límite, la observación más antigua se descarta primero, así que el historial anterior puede no estar disponible.",
+    'obs.completeness': "Completitud: {value}",
+    'obs.complete': "completo",
+    'obs.undetermined': "indeterminado (undetermined) — {checks}",
+    'obs.unnamed': "una comprobación sin nombre",
+    'obs.base': " · severidad base {severity}",
+    'transition.unknown': "Cambio desconocido",
+    'transition.missing': "Sin transición",
+    'transition.change': "Cambio",
+    'transition.added': "añadido {names}",
+    'transition.removed': "eliminado {names}",
+    'transition.severity': "severidad {before} → {after}",
+    'transition.none': "sin cambio de capacidad",
+  },
+};
+
+function hasOwn(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+// pickLang chooses the catalog: an explicit ?lang= wins (that is how the
+// switcher persists the choice), then the first browser preference whose
+// primary subtag has a catalog, then English.
+function pickLang() {
+  const asked = new URLSearchParams(window.location.search).get('lang');
+  if (asked && hasOwn(MESSAGES, asked.toLowerCase())) return asked.toLowerCase();
+  const prefs = (Array.isArray(navigator.languages) && navigator.languages.length)
+    ? navigator.languages : [navigator.language || ''];
+  for (const pref of prefs) {
+    const base = String(pref).toLowerCase().split('-')[0];
+    if (hasOwn(MESSAGES, base)) return base;
+  }
+  return 'en';
+}
+
+let lang = pickLang();
+
+// t returns the catalog string for key in the current language, falling back to
+// English and then to the key itself. {name} placeholders are replaced with
+// String(params[name]) in a single pass, so a parameter is never re-scanned,
+// and the result is only ever assigned as text: an issuer-controlled value
+// passed as a parameter cannot become markup.
+function t(key, params) {
+  const catalog = MESSAGES[lang] || MESSAGES.en;
+  const template = hasOwn(catalog, key) ? catalog[key]
+    : (hasOwn(MESSAGES.en, key) ? MESSAGES.en[key] : key);
+  if (!params) return template;
+  return template.replace(/\{([A-Za-z0-9_]+)\}/g,
+    (whole, name) => (hasOwn(params, name) ? String(params[name]) : whole));
+}
+
+// tNodes is t for templates that must hold an element (a <strong>, say): the
+// template is split on its placeholders, text segments become text nodes, and
+// a parameter that is a DOM node is inserted as that node. No string is ever
+// parsed as HTML.
+function tNodes(key, params) {
+  const parts = t(key).split(/\{([A-Za-z0-9_]+)\}/);
+  const nodes = [];
+  parts.forEach((part, i) => {
+    if (i % 2 === 0) {
+      if (part) nodes.push(document.createTextNode(part));
+      return;
+    }
+    const value = params && hasOwn(params, part) ? params[part] : '{' + part + '}';
+    nodes.push(value instanceof Node ? value : document.createTextNode(String(value)));
+  });
+  return nodes;
+}
+
 const out = document.getElementById('out');
 const input = document.getElementById('asset');
 const holderInput = document.getElementById('holder');
 const go = document.getElementById('go');
 const compat = document.getElementById('compat');
+const langSelect = document.getElementById('lang');
 
 // EXPECTED_SCHEMA_VERSION is the report shape this page knows how to render.
 // It must equal mechanics.ReportSchemaVersion in the server that serves it;
@@ -214,32 +660,14 @@ const compat = document.getElementById('compat');
 const EXPECTED_SCHEMA_VERSION = 1;
 let incompatible = false;
 
-const SEV_NOTE = {
-  clear: 'The issuer holds no authorization flags.',
-  low: 'The issuer controls who may hold this asset.',
-  medium: 'The issuer can freeze an existing balance.',
-  high: 'The issuer can confiscate an existing balance.',
-  critical: 'Escalated by a curated malicious listing.',
-  unevaluated: 'The issuer authorization flags were never read. This is not a clean result.',
-};
-const ACC_NOTE = {
-  verified: 'A named domain publicly claims this asset (reciprocal SEP-1).',
-  unverified: 'The advertised domain did not confirm this asset.',
-  unknown: 'The issuer advertises no domain to verify.',
-};
-
-// CHECK_LABEL says what each undetermined check was trying to establish, so a
-// reader who does not know the internal check IDs still learns what is missing.
-// Unknown IDs fall back to the ID itself rather than being dropped.
-const CHECK_LABEL = {
-  capability: 'the issuer authorization flags on the ledger',
-  reputation: 'StellarExpert curated listings and blocked domains',
-  'sep1-domain': 'the issuer stellar.toml',
-  mutability: 'whether the issuer flags can still change',
-  trustline: 'the holder trustline flags',
-};
-
 const LEVELS = ['clear', 'low', 'medium', 'high', 'critical', 'unevaluated'];
+
+// redrawOut, redrawCompat and redrawHolderError rebuild what is currently on
+// screen in the current language. Switching language calls them instead of
+// re-scanning, so a language change never costs a request or changes a result.
+let redrawOut = null;
+let redrawCompat = null;
+let redrawHolderError = null;
 
 // el builds a node and sets only textContent, so no issuer-controlled string
 // ever reaches the parser. Assigning markup through an HTML-parsing sink
@@ -268,6 +696,52 @@ function safeURL(value) {
 
 function note(text, cls) { return el('p', cls || 'note', text); }
 
+// show replaces the output with what build returns and remembers build, so a
+// language switch can draw the same view again.
+function show(build) {
+  redrawOut = () => out.replaceChildren(build());
+  redrawOut();
+}
+
+// applyStatic fills every static element from the catalog and sets the
+// document language, so assistive technology reads the page in the language
+// it is written in.
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.title = t('page.title');
+  document.querySelectorAll('[data-i18n]').forEach(node => {
+    node.textContent = t(node.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(node => {
+    node.placeholder = t(node.dataset.i18nPlaceholder);
+  });
+  document.getElementById('footer').replaceChildren(
+    ...tNodes('footer.text', { capability: el('strong', null, t('footer.capability')) }));
+  langSelect.value = lang;
+}
+
+// The switcher lists every catalog under its own name, and is built from the
+// catalogs so a language cannot be offered without one.
+for (const code of Object.keys(MESSAGES)) {
+  const option = el('option', null, MESSAGES[code]['lang.name']);
+  option.value = code;
+  option.lang = code;
+  langSelect.append(option);
+}
+
+langSelect.addEventListener('change', () => {
+  const next = langSelect.value;
+  if (!hasOwn(MESSAGES, next) || next === lang) return;
+  lang = next;
+  const url = new URL(window.location.href);
+  url.searchParams.set('lang', lang);
+  history.replaceState(history.state, '', url);
+  applyStatic();
+  if (redrawCompat) redrawCompat();
+  if (redrawHolderError) redrawHolderError();
+  if (redrawOut) redrawOut();
+});
+
 // ageStr computes a human-readable "N units before scan" string given an
 // evidence retrieved_at timestamp and the report's scanned_at. Returns null
 // when either value is unparseable or the retrieved_at is after scanned_at.
@@ -277,16 +751,20 @@ function ageStr(retrievedAt, scannedAt) {
   if (isNaN(r.getTime())) return null;
   const diffSec = Math.round((s.getTime() - r.getTime()) / 1000);
   if (diffSec < 0) return null;
-  if (diffSec < 60) return diffSec + 's before scan';
-  if (diffSec < 3600) return Math.round(diffSec / 60) + 'm before scan';
-  if (diffSec < 86400) return Math.round(diffSec / 3600) + 'h before scan';
-  return Math.round(diffSec / 86400) + 'd before scan';
+  if (diffSec < 60) return t('age.s', { n: diffSec });
+  if (diffSec < 3600) return t('age.m', { n: Math.round(diffSec / 60) });
+  if (diffSec < 86400) return t('age.h', { n: Math.round(diffSec / 3600) });
+  return t('age.d', { n: Math.round(diffSec / 86400) });
 }
 
+// checkLabel says what each undetermined check was trying to establish, so a
+// reader who does not know the internal check IDs still learns what is
+// missing. The descriptions are the check.* catalog keys; unknown IDs fall back
+// to the ID itself rather than being dropped.
 function checkLabel(id) {
   const name = String(id);
-  const plain = CHECK_LABEL[name];
-  return plain ? name + ' (' + plain + ')' : name;
+  const key = 'check.' + name;
+  return hasOwn(MESSAGES.en, key) ? name + ' (' + t(key) + ')' : name;
 }
 
 // undeterminedChecks returns the checks a degraded report named. Report shapes
@@ -322,19 +800,20 @@ function errorBox(title, detail, extra) {
 // every other dynamic element on this page.
 function reloadPrompt(detail) {
   const box = el('div', 'err banner');
-  box.append(el('strong', null, 'This page is out of date.'));
-  box.append(document.createTextNode(' ' + String(detail) +
-    ' Reload to fetch the version that matches this API.'));
-  const button = el('button', null, 'Reload');
+  box.append(el('strong', null, t('reload.title')));
+  box.append(document.createTextNode(' ' + t('reload.body', { detail: detail })));
+  const button = el('button', null, t('reload.button'));
   button.type = 'button';
   button.addEventListener('click', () => window.location.reload());
   box.append(button);
   return box;
 }
 
-function blockIncompatible(detail) {
+function blockIncompatible(key, got) {
   incompatible = true;
-  compat.replaceChildren(reloadPrompt(detail));
+  redrawCompat = () => compat.replaceChildren(
+    reloadPrompt(t(key, { got: got, want: EXPECTED_SCHEMA_VERSION })));
+  redrawCompat();
   go.disabled = true;
   input.disabled = true;
 }
@@ -349,24 +828,25 @@ async function checkAPIVersion() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const meta = await r.json();
     if (meta.schema_version !== EXPECTED_SCHEMA_VERSION) {
-      blockIncompatible('The server reports report schema ' + String(meta.schema_version) +
-        '; this page expects ' + EXPECTED_SCHEMA_VERSION + '.');
+      blockIncompatible('compat.server', meta.schema_version);
     }
   } catch (err) {
-    compat.replaceChildren(note('Could not confirm the API version (' + String(err.message) +
-      '). A scan will check it before rendering.'));
+    const message = String(err.message);
+    redrawCompat = () => compat.replaceChildren(note(t('compat.unconfirmed', { error: message })));
+    redrawCompat();
   }
 }
 
 function fmtTime(value) {
   const d = new Date(value);
-  if (isNaN(d.getTime())) return value ? String(value) : 'unknown time';
+  if (isNaN(d.getTime())) return value ? String(value) : t('time.unknown');
   return d.toISOString().replace('T', ' ').replace('.000Z', 'Z');
 }
 
 // setURL keeps the address bar in step with the scan. A verdict is shareable as
 // a link, so every scan re-states the query it answered. The holder= param is
-// included when present so a deep link reproduces the full view.
+// included when present so a deep link reproduces the full view; lang= is left
+// as it is, so the link also keeps its language.
 function setURL(asset, holder) {
   const url = new URL(window.location.href);
   url.searchParams.set('asset', asset);
@@ -391,16 +871,19 @@ window.addEventListener('popstate', () => {
 });
 
 // holderInputError shows or clears an error message below the holder input.
-function holderInputError(msg) {
+// message is a function returning the text, so the message can be redrawn in
+// another language; null clears it.
+function holderInputError(message) {
   let errEl = document.getElementById('holder-error');
-  if (msg) {
+  redrawHolderError = message ? () => holderInputError(message) : null;
+  if (message) {
     holderInput.classList.add('input-error');
     if (!errEl) {
       errEl = el('p', 'input-error-msg');
       errEl.id = 'holder-error';
       holderInput.parentNode.appendChild(errEl);
     }
-    errEl.textContent = msg;
+    errEl.textContent = message();
   } else {
     holderInput.classList.remove('input-error');
     if (errEl) errEl.remove();
@@ -417,7 +900,7 @@ async function scan() {
 
   // Client-side shape check: G... 56 characters. The server is authoritative.
   if (holder && !/^G[A-Z2-7]{55}$/.test(holder)) {
-    holderInputError('Must be a G… address (G followed by 55 uppercase letters and digits 2–7).');
+    holderInputError(() => t('holder.invalid'));
     return;
   }
   holderInputError(null);
@@ -430,7 +913,7 @@ async function scan() {
   scanController = new AbortController();
   const token = ++currentToken;
   go.disabled = true;
-  out.replaceChildren(note('Scanning…'));
+  show(() => note(t('scan.scanning')));
   try {
     let url = '/api/v1/scan?asset=' + encodeURIComponent(asset);
     if (holder) url += '&holder=' + encodeURIComponent(holder);
@@ -443,47 +926,46 @@ async function scan() {
     const reqId = r.headers.get('X-Request-Id');
     if (!r.ok) {
       if (r.status === 400 && body && body.code === 'invalid_holder') {
-        holderInputError(body.error || 'Invalid holder address.');
-        out.replaceChildren();
+        const serverMessage = body.error;
+        holderInputError(() => serverMessage || t('holder.invalidFallback'));
+        show(() => document.createDocumentFragment());
         return;
       }
       const detail = (body && body.error) ? body.error :
         'HTTP ' + r.status + (text ? ': ' + text.trim().slice(0, 200) : '');
-      out.replaceChildren(errorBox('Could not scan.', detail,
-        'This is not a safety result. Assay reports only what it fetched.'));
+      show(() => errorBox(t('scan.failed'), detail, t('scan.notSafety')));
       return;
     }
     if (!body) {
-      out.replaceChildren(errorBox('Request failed.',
-        'Response was not valid JSON (HTTP ' + r.status + ').',
-        reqId ? 'Request id: ' + reqId : null));
+      show(() => errorBox(t('request.failed'), t('request.notJSON', { status: r.status }),
+        reqId ? t('request.id', { id: reqId }) : null));
       return;
     }
     if (body.schema_version !== EXPECTED_SCHEMA_VERSION) {
-      blockIncompatible('The server returned report schema ' + String(body.schema_version) +
-        '; this page expects ' + EXPECTED_SCHEMA_VERSION + '.');
-      out.replaceChildren(errorBox('Could not render this scan.',
-        'The report schema does not match this page, so its fields cannot be trusted here.'));
+      blockIncompatible('compat.body', body.schema_version);
+      show(() => errorBox(t('render.failed'), t('render.mismatch')));
       return;
     }
     await render(body, r.headers.get('X-Assay-Undetermined') === 'true', asset, holder, token);
   } catch (err) {
     if (err.name === 'AbortError') return;
     if (token !== currentToken) return;
-    out.replaceChildren(errorBox('Request failed.', err.message));
+    const message = err.message;
+    show(() => errorBox(t('request.failed'), message));
   } finally {
     if (token === currentToken) go.disabled = incompatible;
   }
 }
 
 async function render(rep, undeterminedHeader, asset, holder, token) {
+  const startLang = lang;
   const frag = document.createDocumentFragment();
 
   if (rep.stale || rep.state === 'stale') {
     const b = el('div', 'err banner');
-    b.append(el('strong', null, 'Stale verdict.'), document.createTextNode(' ' +
-      String(rep.stale_reason || 'This observation is older than the policy window.')));
-    b.append(note('A stale verdict was complete when made, but cannot be relied on as a current answer.'));
+    b.append(el('strong', null, t('stale.title')), document.createTextNode(' ' +
+      String(rep.stale_reason || t('stale.defaultReason'))));
+    b.append(note(t('stale.note')));
     frag.append(b);
   }
 
@@ -500,7 +982,7 @@ async function render(rep, undeterminedHeader, asset, holder, token) {
   frag.append(axes(rep, degraded));
   const details = detailsPanel(rep);
   if (details) frag.append(details);
-  frag.append(el('h2', null, 'Per-mechanic reasoning'));
+  frag.append(el('h2', null, t('reasoning.heading')));
   frag.append(findings(rep));
 
   const [attestSec, historySec] = await Promise.all([
@@ -511,19 +993,23 @@ async function render(rep, undeterminedHeader, asset, holder, token) {
   frag.append(historySec);
 
   if (token !== currentToken) return;
+  // The language changed while the attestation and history were loading: the
+  // fragment is in the old language, so build it again.
+  if (lang !== startLang) return render(rep, undeterminedHeader, asset, holder, token);
   out.replaceChildren(frag);
+  redrawOut = () => render(rep, undeterminedHeader, asset, holder, ++currentToken);
 }
 
 // trustlineCard renders the trustline finding prominently above issuer findings.
 // When no trustline finding exists, it says so plainly.
 function trustlineCard(rep, holder) {
   const card = el('section', 'trustline-card');
-  card.append(el('h2', null, 'Holder trustline'));
-  card.append(el('div', 'trustline-holder', 'Account: ' + String(holder)));
+  card.append(el('h2', null, t('trustline.heading')));
+  card.append(el('div', 'trustline-holder', t('trustline.account', { holder: holder })));
 
   const list = (rep.findings || []).filter(f => f.check === 'trustline');
   if (!list.length) {
-    card.append(el('p', 'note', 'No trustline finding returned for this holder.'));
+    card.append(el('p', 'note', t('trustline.none')));
     return card;
   }
   for (const f of list) card.append(finding(f));
@@ -532,23 +1018,24 @@ function trustlineCard(rep, holder) {
 
 function networkPanel(network) {
   const card = el('section', 'card network-card');
-  card.append(el('h2', null, 'Network read'));
+  card.append(el('h2', null, t('network.heading')));
   card.append(el('div', 'network-value', network));
   return card;
 }
 
 function clockSkewPanel(skews) {
   const panel = el('section', 'skew-warning');
-  panel.append(el('strong', null, 'Upstream clock skew detected.'));
-  panel.append(note('An upstream Date header differs from the scanner clock by more than five minutes. ' +
-    'Observation timestamps were not changed.'));
+  panel.append(el('strong', null, t('skew.title')));
+  panel.append(note(t('skew.note')));
   const list = el('ul');
   for (const skew of skews) {
     const item = el('li');
-    item.append(el('strong', null, String(skew.source || 'upstream')));
-    item.append(document.createTextNode(' — upstream time ' + fmtTime(skew.server_time) +
-      ', scanner time ' + fmtTime(skew.observed_at) +
-      ' (' + String(skew.skew_seconds) + ' seconds)'));
+    item.append(el('strong', null, String(skew.source || t('skew.upstream'))));
+    item.append(document.createTextNode(t('skew.line', {
+      server: fmtTime(skew.server_time),
+      observed: fmtTime(skew.observed_at),
+      seconds: String(skew.skew_seconds),
+    })));
     list.append(item);
   }
   panel.append(list);
@@ -562,36 +1049,30 @@ function degradedPanel(rep) {
   const checks = undeterminedChecks(rep);
   const panel = el('section', 'degraded');
 
-  panel.append(el('strong', 'headline', 'Undetermined — this is not a clean result'));
-  panel.append(el('p', 'degraded-lead',
-    'At least one check could not complete, so this report is incomplete. ' +
-    'A missing answer is not a clean answer: a source that did not respond ' +
-    'could have hidden exactly the danger this scan exists to find.'));
+  panel.append(el('strong', 'headline', t('degraded.headline')));
+  panel.append(el('p', 'degraded-lead', t('degraded.lead')));
 
-  panel.append(el('p', 'could-not', 'Could not complete:'));
+  panel.append(el('p', 'could-not', t('degraded.couldNot')));
   if (checks.length) {
     const ul = el('ul', 'checks');
     for (const id of checks) ul.append(el('li', null, checkLabel(id)));
     panel.append(ul);
   } else {
-    panel.append(note('an unnamed check — this report did not name the check that failed.'));
+    panel.append(note(t('degraded.unnamed')));
   }
 
   const bySource = rep && rep.undetermined_by_source;
   if (bySource && typeof bySource === 'object' && Object.keys(bySource).length) {
     const parts = Object.keys(bySource).sort().map(function (src) {
       const n = Number(bySource[src]) || 0;
-      return src + ' (' + n + (n === 1 ? ' check' : ' checks') + ')';
+      return t(n === 1 ? 'degraded.sourceOne' : 'degraded.sourceMany', { source: src, n: n });
     });
-    panel.append(el('p', 'why-source', 'Source that caused it: ' + parts.join(', ')));
+    panel.append(el('p', 'why-source', t('degraded.source', { sources: parts.join(', ') })));
   } else if (rep && rep.undetermined_rate) {
-    panel.append(el('p', 'why-source', 'Undetermined rate: ' + String(rep.undetermined_rate)));
+    panel.append(el('p', 'why-source', t('degraded.rate', { rate: String(rep.undetermined_rate) })));
   }
 
-  panel.append(el('p', 'floor-line',
-    'The severity shown is a floor, not an answer: it is the least the checks ' +
-    'that did run establish, and a check that could not complete could only ' +
-    'add to it. Do not read this level as a complete verdict.'));
+  panel.append(el('p', 'floor-line', t('degraded.floor')));
 
   return panel;
 }
@@ -610,22 +1091,22 @@ function reasonText(reason) {
 function detailsPanel(rep) {
   if (!rep) return null;
   const rows = [];
-  if (rep.accountability_reason) rows.push(['Accountability reason', reasonText(rep.accountability_reason)]);
+  if (rep.accountability_reason) rows.push([t('details.accReason'), reasonText(rep.accountability_reason)]);
   if (rep.undetermined_by_source && Object.keys(rep.undetermined_by_source).length) {
-    rows.push(['Undetermined by source', Object.keys(rep.undetermined_by_source).sort()
+    rows.push([t('details.bySource'), Object.keys(rep.undetermined_by_source).sort()
       .map(function (src) { return src + ': ' + String(rep.undetermined_by_source[src]); }).join(' · ')]);
   }
-  if (rep.undetermined_rate) rows.push(['Undetermined rate', String(rep.undetermined_rate)]);
-  if (typeof rep.scanner_bound === 'boolean') rows.push(['Scanner bound', rep.scanner_bound ? 'yes' : 'no']);
-  if (rep.scanner_version) rows.push(['Scanner version', String(rep.scanner_version)]);
+  if (rep.undetermined_rate) rows.push([t('details.rate'), String(rep.undetermined_rate)]);
+  if (typeof rep.scanner_bound === 'boolean') rows.push([t('details.bound'), rep.scanner_bound ? t('yes') : t('no')]);
+  if (rep.scanner_version) rows.push([t('details.version'), String(rep.scanner_version)]);
   if (rep.observation_window_start || rep.observation_window_end) {
-    rows.push(['Observation window',
+    rows.push([t('details.window'),
       (rep.observation_window_start ? fmtTime(rep.observation_window_start) : '?') + ' → ' +
       (rep.observation_window_end ? fmtTime(rep.observation_window_end) : '?')]);
   }
   if (!rows.length) return null;
   const panel = el('section', 'details-panel');
-  panel.append(el('h2', null, 'Report details'));
+  panel.append(el('h2', null, t('details.heading')));
   const dl = el('dl');
   for (const row of rows) {
     dl.append(el('dt', null, row[0]));
@@ -635,54 +1116,49 @@ function detailsPanel(rep) {
   return panel;
 }
 
+// strongNote builds a note that opens with a bold lead-in, both from the
+// catalog.
+function strongNote(cls, strongKey, bodyKey) {
+  const p = el('p', cls);
+  p.append(el('strong', null, t(strongKey)), document.createTextNode(' ' + t(bodyKey)));
+  return p;
+}
+
 function axes(rep, degraded) {
   const wrap = el('div', 'axes');
 
   const sevCard = el('div', 'card');
-  sevCard.append(el('h2', null, 'Severity — issuer capability'));
+  sevCard.append(el('h2', null, t('sev.heading')));
   sevCard.append(el('div', 'level ' + sevClass(rep.severity), rep.severity));
-  sevCard.append(note(SEV_NOTE[rep.severity] || ''));
+  sevCard.append(note(LEVELS.indexOf(rep.severity) === -1 ? '' : t('sev.' + rep.severity)));
   if (degraded) {
     sevCard.classList.add('floor');
-    const p = el('p', 'note floor-note');
-    p.append(el('strong', null, 'This level is a floor.'), document.createTextNode(
-      ' A check could not complete, so the issuer can do at least this much; ' +
-      'a source that did not answer could make the true level higher.'));
-    sevCard.append(p);
+    sevCard.append(strongNote('note floor-note', 'floor.strong', 'floor.body'));
   }
   if (rep.severity === 'unevaluated') {
     sevCard.classList.add('floor');
-    const p = el('p', 'note');
-    p.append(el('strong', null, 'Not evaluated.'), document.createTextNode(
-      ' The issuer authorization flags were never read. This is not the same as ' +
-      'clear — no capability statement exists for this asset.'));
-    sevCard.append(p);
+    sevCard.append(strongNote('note', 'unevaluated.strong', 'unevaluated.body'));
   }
   if (rep.stale || rep.state === 'stale') {
     sevCard.classList.add('stale');
-    const p = el('p', 'note');
-    p.append(el('strong', null, 'Stale.'), document.createTextNode(
-      ' This verdict was complete when made but is older than the freshness ' +
-      'policy window and cannot be relied on as a current answer.'));
-    sevCard.append(p);
+    sevCard.append(strongNote('note', 'staleCard.strong', 'staleCard.body'));
   }
   if (rep.escalated) {
     const p = el('p', 'note');
-    p.append(document.createTextNode('Escalated from '));
-    p.append(el('strong', null, rep.base_severity));
-    p.append(document.createTextNode(' by curated reputation evidence.'));
+    p.append(...tNodes('escalated', { base: el('strong', null, rep.base_severity) }));
     sevCard.append(p);
   }
   wrap.append(sevCard);
 
   const accCard = el('div', 'card');
-  accCard.append(el('h2', null, 'Accountability — who stands behind it'));
+  accCard.append(el('h2', null, t('acc.heading')));
   accCard.append(el('div', 'level', rep.accountability));
   if (rep.accountability_reason) {
-    accCard.append(el('p', 'why-line', 'Why: ' + reasonText(rep.accountability_reason)));
+    accCard.append(el('p', 'why-line', t('acc.why', { reason: reasonText(rep.accountability_reason) })));
   }
-  accCard.append(note(ACC_NOTE[rep.accountability] || ''));
-  accCard.append(note('Reported separately. It never changes the severity.'));
+  const accKey = 'acc.' + String(rep.accountability);
+  accCard.append(note(hasOwn(MESSAGES.en, accKey) ? t(accKey) : ''));
+  accCard.append(note(t('acc.separate')));
   wrap.append(accCard);
 
   return wrap;
@@ -692,7 +1168,7 @@ function findings(rep) {
   const wrap = document.createDocumentFragment();
   const list = rep.findings || [];
   if (!list.length) {
-    wrap.append(note('No mechanics were found for this asset.'));
+    wrap.append(note(t('findings.none')));
     return wrap;
   }
   for (const f of list) wrap.append(finding(f, rep.scanned_at));
@@ -705,7 +1181,7 @@ function finding(f, scannedAt) {
   const head = el('div', 'head');
   head.append(el('span', 'title', f.title));
   head.append(el('span', 'badge ' + sevClass(f.severity),
-    String(f.severity) + (f.escalation ? ' · escalation' : '')));
+    String(f.severity) + (f.escalation ? ' · ' + t('finding.escalation') : '')));
   box.append(head);
 
   box.append(el('p', 'reasoning', f.reasoning));
@@ -731,8 +1207,8 @@ function finding(f, scannedAt) {
       if (ev.retrieved_at) {
         const age = ageStr(ev.retrieved_at, scannedAt);
         const label = age
-          ? 'Retrieved ' + age + ' — ' + fmtTime(ev.retrieved_at)
-          : 'Retrieved ' + fmtTime(ev.retrieved_at);
+          ? t('evidence.retrievedAge', { age: age, time: fmtTime(ev.retrieved_at) })
+          : t('evidence.retrieved', { time: fmtTime(ev.retrieved_at) });
         li.append(el('br'), el('span', 'ev-age', label));
       }
       ul.append(li);
@@ -744,17 +1220,17 @@ function finding(f, scannedAt) {
 
 async function attestationSection(asset) {
   const section = el('section', 'attest');
-  section.append(el('h2', null, 'Attestation arguments'));
+  section.append(el('h2', null, t('attest.heading')));
   try {
     const r = await fetch('/api/v1/attestation?asset=' + encodeURIComponent(asset));
     const body = await r.json();
     if (!r.ok) {
-      section.append(note('Attestation unavailable: ' + String(body.error || r.status)));
+      section.append(note(t('attest.unavailable', { reason: String(body.error || r.status) })));
       return section;
     }
     renderAttestation(section, body);
   } catch (err) {
-    section.append(note('Attestation unavailable: ' + String(err.message)));
+    section.append(note(t('attest.unavailable', { reason: String(err.message) })));
   }
   return section;
 }
@@ -762,8 +1238,8 @@ async function attestationSection(asset) {
 function renderAttestation(section, a) {
   if (!a.attestable) {
     const refused = el('div', 'attest-refused');
-    refused.append(el('strong', null, 'Not attestable.'));
-    refused.append(document.createTextNode(' ' + String(a.reason || 'This scan cannot be attested on-chain.')));
+    refused.append(el('strong', null, t('attest.refused')));
+    refused.append(document.createTextNode(' ' + String(a.reason || t('attest.refusedDefault'))));
     section.append(refused);
     return;
   }
@@ -775,33 +1251,35 @@ function renderAttestation(section, a) {
     section.append(row);
   }
 
-  attRow('Severity', a.severity_name + ' (' + a.severity + ')');
-  attRow('Flags', '0x' + (a.flags >>> 0).toString(16).padStart(2, '0') + ' (' + a.flags + ')');
-  if (a.mechanics && a.mechanics.length) attRow('Mechanics', a.mechanics.join(', '));
-  if (a.checks && a.checks.length) attRow('Check set', a.checks.join(', '));
-  if (a.network) attRow('Network', a.network);
+  // evidence_hash and scanned_at are the contract's argument names and stay
+  // untranslated, like every other API identifier.
+  attRow(t('attest.severity'), a.severity_name + ' (' + a.severity + ')');
+  attRow(t('attest.flags'), '0x' + (a.flags >>> 0).toString(16).padStart(2, '0') + ' (' + a.flags + ')');
+  if (a.mechanics && a.mechanics.length) attRow(t('attest.mechanics'), a.mechanics.join(', '));
+  if (a.checks && a.checks.length) attRow(t('attest.checks'), a.checks.join(', '));
+  if (a.network) attRow(t('attest.network'), a.network);
   attRow('evidence_hash', a.evidence_hash);
   attRow('scanned_at', a.scanned_at);
 
   if (a.preimage) {
-    section.append(el('p', 'note', 'Preimage (the bytes hashed to produce evidence_hash):'));
+    section.append(el('p', 'note', t('attest.preimage')));
     section.append(el('pre', 'attest-preimage', a.preimage));
   }
 }
 
 async function historySection(asset) {
   const section = el('section', 'history');
-  section.append(el('h2', null, 'Observation history'));
+  section.append(el('h2', null, t('history.heading')));
   try {
     const r = await fetch('/api/v1/history?asset=' + encodeURIComponent(asset));
     const h = await r.json();
     if (!r.ok) {
-      section.append(note('History is unavailable: ' + String(h.error || r.status)));
+      section.append(note(t('history.unavailable', { reason: String(h.error || r.status) })));
       return section;
     }
     renderHistory(section, h);
   } catch (err) {
-    section.append(note('History is unavailable: ' + String(err.message)));
+    section.append(note(t('history.unavailable', { reason: String(err.message) })));
   }
   return section;
 }
@@ -811,21 +1289,17 @@ function renderHistory(section, h) {
   const transitions = h.transitions || [];
 
   if (observations.length === 0) {
-    section.append(note('No observations recorded for this asset. An asset that has never ' +
-      'been scanned has an empty history, which is different from an unknown or failing one.'));
+    section.append(note(t('history.empty')));
     if (h.reason) section.append(note(h.reason));
     return;
   }
 
   if (observations.length === 1) {
-    section.append(note('One observation recorded. A transition is the difference between two ' +
-      'points in time, so there is nothing to compare against yet — this is not "no change".'));
+    section.append(note(t('history.one')));
   }
 
   if (h.retention > 0 && h.count >= h.retention) {
-    section.append(note('Possibly truncated: the ' + h.count + ' observations shown equal the ' +
-      'retention cap of ' + h.retention + '. Once the cap is reached the oldest observation is ' +
-      'evicted first, so earlier history may be unavailable.'));
+    section.append(note(t('history.truncated', { count: h.count, retention: h.retention })));
   }
 
   const list = el('div', 'history-list');
@@ -847,43 +1321,46 @@ function observationNode(o) {
   box.append(head);
 
   const meta = el('div', 'meta');
-  let completeness = 'complete';
+  let completeness = t('obs.complete');
   if (o.undetermined) {
-    completeness = 'undetermined — ' + ((o.undetermined_checks && o.undetermined_checks.length)
-      ? o.undetermined_checks.join(', ') : 'an unnamed check');
+    completeness = t('obs.undetermined', {
+      checks: (o.undetermined_checks && o.undetermined_checks.length)
+        ? o.undetermined_checks.join(', ') : t('obs.unnamed'),
+    });
   }
-  meta.append(document.createTextNode('Completeness: ' + completeness));
+  meta.append(document.createTextNode(t('obs.completeness', { value: completeness })));
   if (o.base_severity && o.base_severity !== o.severity) {
-    meta.append(document.createTextNode(' · base severity ' + o.base_severity));
+    meta.append(document.createTextNode(t('obs.base', { severity: o.base_severity })));
   }
   box.append(meta);
 
   return box;
 }
 
-function transitionNode(t) {
+function transitionNode(t0) {
   const box = el('div', 'transition');
-  if (t.state !== 'valid') {
-    box.className = 'transition state-' + String(t.state);
-    box.append(el('strong', null, t.state === 'unknown' ? 'Unknown change' : 'No transition'),
-      document.createTextNode(': ' + String(t.reason || '')));
+  if (t0.state !== 'valid') {
+    box.className = 'transition state-' + String(t0.state);
+    box.append(el('strong', null, t(t0.state === 'unknown' ? 'transition.unknown' : 'transition.missing')),
+      document.createTextNode(t('punct.colon') + String(t0.reason || '')));
     return box;
   }
 
   const parts = [];
-  if (t.added_names && t.added_names.length) parts.push('added ' + t.added_names.join(', '));
-  if (t.removed_names && t.removed_names.length) parts.push('removed ' + t.removed_names.join(', '));
-  if (t.severity_before !== t.severity_after) {
-    parts.push('severity ' + t.severity_before + ' → ' + t.severity_after);
+  if (t0.added_names && t0.added_names.length) parts.push(t('transition.added', { names: t0.added_names.join(', ') }));
+  if (t0.removed_names && t0.removed_names.length) parts.push(t('transition.removed', { names: t0.removed_names.join(', ') }));
+  if (t0.severity_before !== t0.severity_after) {
+    parts.push(t('transition.severity', { before: t0.severity_before, after: t0.severity_after }));
   }
-  let text = parts.length ? parts.join('; ') : 'no capability change';
-  if (t.attribution && t.attribution !== 'none') text += ' (' + t.attribution + ')';
+  let text = parts.length ? parts.join('; ') : t('transition.none');
+  if (t0.attribution && t0.attribution !== 'none') text += ' (' + t0.attribution + ')';
 
-  box.append(el('strong', null, 'Change'), document.createTextNode(': ' + text));
+  box.append(el('strong', null, t('transition.change')), document.createTextNode(t('punct.colon') + text));
   return box;
 }
 
 (async function init() {
+  applyStatic();
   await checkAPIVersion();
   const params = new URLSearchParams(window.location.search);
   const asset = params.get('asset');

@@ -56,12 +56,13 @@ type Config struct {
 	// FixturesDir switches scanning to committed fixtures (offline): each
 	// asset then names the fixture subject that stands in for its live scan.
 	FixturesDir string `json:"fixtures_dir,omitempty"`
-	// ScanNetwork is the network a fixture-mode report is bound to, as a live
-	// scan binds the network it read. Defaults to pubnet, where the fixtures
-	// were captured. Ignored for live scans.
+	// ScanNetwork is the network scans read from, for both live scans and
+	// fixture-mode reports. Defaults to the network HorizonURL serves when it
+	// is an SDF host, or pubnet when neither is set.
 	ScanNetwork string `json:"scan_network,omitempty"`
-	// HorizonURL is the Horizon the issuer watcher polls. Defaults to pubnet,
-	// the network the attested assets live on.
+	// HorizonURL is the Horizon endpoint used for live scans and the issuer
+	// watcher. Defaults to the SDF Horizon for ScanNetwork, or pubnet when
+	// neither is set.
 	HorizonURL string `json:"horizon_url,omitempty"`
 	// WatchInterval is the issuer watcher's poll interval, as a Go duration.
 	WatchInterval string `json:"watch_interval,omitempty"`
@@ -119,8 +120,22 @@ func (c *Config) validate() error {
 		}
 	}
 	if c.ScanNetwork != "" {
-		if _, err := resolveNetwork(c.ScanNetwork); err != nil {
+		scanPassphrase, err := resolveNetwork(c.ScanNetwork)
+		if err != nil {
 			return fmt.Errorf("%w: scan_network: %w", ErrConfig, err)
+		}
+		if c.HorizonURL != "" {
+			if served, err := horizon.NetworkFor(c.HorizonURL); err == nil && served != horizon.Network(scanPassphrase) {
+				return fmt.Errorf("%w: scan_network %q contradicts horizon_url %s, which serves %q",
+					ErrConfig, c.ScanNetwork, c.HorizonURL, served)
+			}
+		} else if horizon.Network(scanPassphrase) != horizon.PublicNet && horizon.Network(scanPassphrase) != horizon.TestNet && c.FixturesDir == "" {
+			return fmt.Errorf("%w: scan_network %q requires horizon_url for live scans", ErrConfig, c.ScanNetwork)
+		}
+	} else if c.HorizonURL != "" && c.FixturesDir == "" {
+		if _, err := horizon.NetworkFor(c.HorizonURL); err != nil {
+			return fmt.Errorf("%w: horizon_url %s is not a known SDF host; set scan_network to declare which ledger it serves",
+				ErrConfig, c.HorizonURL)
 		}
 	}
 	// A run record with zero entries is itself an error (writer design,
@@ -162,6 +177,51 @@ func (c *Config) FixtureScanNetwork() horizon.Network {
 	}
 	p, _ := resolveNetwork(c.ScanNetwork)
 	return horizon.Network(p)
+}
+
+// LiveScanner builds a scan.Scanner configured from the config's scan_network
+// and horizon_url fields, applying the same cross-check as `assay serve`.
+func (c *Config) LiveScanner() (*scan.Scanner, error) {
+	var (
+		hzURL   string
+		network horizon.Network
+	)
+	if c.ScanNetwork != "" {
+		p, err := resolveNetwork(c.ScanNetwork)
+		if err != nil {
+			return nil, fmt.Errorf("%w: scan_network: %w", ErrConfig, err)
+		}
+		want := horizon.Network(p)
+		if c.HorizonURL == "" {
+			if want != horizon.PublicNet && want != horizon.TestNet {
+				return nil, fmt.Errorf("%w: scan_network %q requires horizon_url for live scans", ErrConfig, c.ScanNetwork)
+			}
+			hzURL = horizon.DefaultURLFor(want)
+		} else {
+			if served, err := horizon.NetworkFor(c.HorizonURL); err == nil && served != want {
+				return nil, fmt.Errorf("%w: scan_network %q contradicts horizon_url %s, which serves %q",
+					ErrConfig, c.ScanNetwork, c.HorizonURL, served)
+			}
+			hzURL = c.HorizonURL
+		}
+		network = want
+	} else if c.HorizonURL != "" {
+		served, err := horizon.NetworkFor(c.HorizonURL)
+		if err != nil {
+			return nil, fmt.Errorf("%w: horizon_url %s is not a known SDF host; set scan_network to declare which ledger it serves",
+				ErrConfig, c.HorizonURL)
+		}
+		hzURL = c.HorizonURL
+		network = served
+	} else {
+		hzURL = horizon.DefaultURL
+		network = horizon.PublicNet
+	}
+
+	sc := scan.NewWithOptions(scan.DefaultOptions())
+	sc.Horizon = horizon.New(hzURL)
+	sc.Network = network
+	return sc, nil
 }
 
 // Interval is the watcher's poll interval.

@@ -36,9 +36,9 @@ go through `make attest`, one asset at a time.
 | `contract_id` | The registry contract. Validated as a `C…` address. |
 | `cadence` | The re-attestation schedule, as a Go duration. Recorded, not acted on by the dry-run. |
 | `watch_interval` | How often `--watch` polls each issuer. Default `60s`. |
-| `horizon_url` | The Horizon `--watch` polls. Default pubnet, where the attested assets live. |
+| `horizon_url` | The Horizon endpoint used for live scans and `--watch`. Defaults to the SDF Horizon for `scan_network`, or pubnet when neither is set. |
 | `fixtures_dir` | Offline mode: scan from committed fixtures instead of live sources. Each asset must then name its `fixture` subject. |
-| `scan_network` | Offline mode only: the network a fixture report is bound to. Default pubnet, where the fixtures were captured. |
+| `scan_network` | The network scans read from (both live scans and fixture-mode reports). Defaults to the network `horizon_url` serves when it is an SDF host, or pubnet when neither is set. Must agree with `horizon_url` when both are set. |
 | `assets` | The attested set, as `CODE-ISSUER`, each listed once. An empty list is refused: an empty run is an error. |
 
 Unknown fields are an error, so a mistyped key cannot silently fall back to a

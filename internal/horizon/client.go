@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,6 +30,20 @@ const DefaultTestnetURL = "https://horizon-testnet.stellar.org"
 
 // ErrNotFound reports that Horizon has no record of the asset or account.
 var ErrNotFound = errors.New("horizon: not found")
+
+// ErrRateLimited reports that Horizon answered HTTP 429 Too Many Requests and
+// either the requested Retry-After wait exceeded the client's budget or the
+// retry was still rate limited.
+var ErrRateLimited = errors.New("horizon: rate limited (HTTP 429)")
+
+// DefaultMaxRetryAfter is the longest Retry-After delay a Client will wait on
+// HTTP 429 before failing fast or moving to the next endpoint. It is bounded
+// to fit inside the default 15s HTTP timeout.
+const DefaultMaxRetryAfter = 5 * time.Second
+
+// defaultMissingRetryAfter is the short backoff used when Horizon returns
+// HTTP 429 without a parseable Retry-After header.
+const defaultMissingRetryAfter = 250 * time.Millisecond
 
 // ErrMultipleRecords reports that Horizon returned more than one record for an
 // exact code+issuer query. In Stellar, an asset is uniquely identified by
@@ -65,7 +80,7 @@ const (
 )
 
 // ParseNetwork reads an operator's choice of network: "pubnet" (also
-// "public" or "mainnet"), "testnet", or either network's full passphrase.
+// "public" or "mainnet"), "testnet", or a literal Stellar passphrase.
 func ParseNetwork(name string) (Network, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "pubnet", "public", "mainnet", strings.ToLower(string(PublicNet)):
@@ -73,17 +88,45 @@ func ParseNetwork(name string) (Network, error) {
 	case "testnet", strings.ToLower(string(TestNet)):
 		return TestNet, nil
 	default:
-		return "", fmt.Errorf("%w: %q is not pubnet or testnet", ErrUnknownNetwork, name)
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n\t") {
+			return "", fmt.Errorf("%w: invalid network passphrase", ErrUnknownNetwork)
+		}
+		return Network(name), nil
 	}
 }
 
 // DefaultURLFor is the SDF Horizon instance serving n: testnet's for TestNet,
-// pubnet's otherwise.
+// pubnet's for PublicNet. Private networks have no implicit endpoint.
 func DefaultURLFor(n Network) string {
 	if n == TestNet {
 		return DefaultTestnetURL
 	}
-	return DefaultURL
+	if n == PublicNet {
+		return DefaultURL
+	}
+	return ""
+}
+
+// VerifyPassphrase checks every candidate before a private scan can fail over
+// to it. The passphrase is read from Horizon, never sent in a request.
+func (c *Client) VerifyPassphrase(ctx context.Context, want Network) error {
+	urls := c.BaseURLs
+	if len(urls) == 0 {
+		urls = []string{c.BaseURL}
+	}
+	for _, base := range urls {
+		client := &Client{BaseURL: strings.TrimRight(base, "/"), HTTP: c.HTTP, UserAgent: c.UserAgent}
+		var root struct {
+			Passphrase Network `json:"network_passphrase"`
+		}
+		if err := client.get(ctx, "/", &root); err != nil {
+			return fmt.Errorf("read Horizon root: %w", err)
+		}
+		if root.Passphrase != want {
+			return fmt.Errorf("%w: network_passphrase at %s does not match the declared network", ErrUnknownNetwork, base)
+		}
+	}
+	return nil
 }
 
 // NetworkFor names the network a Horizon base URL serves.
@@ -211,9 +254,15 @@ type AssetStat struct {
 	ContractID  string `json:"contract_id"`
 	Flags       Flags  `json:"flags"`
 	Accounts    struct {
-		Authorized   int `json:"authorized"`
-		Unauthorized int `json:"unauthorized"`
+		Authorized                      int `json:"authorized"`
+		AuthorizedToMaintainLiabilities int `json:"authorized_to_maintain_liabilities"`
+		Unauthorized                    int `json:"unauthorized"`
 	} `json:"accounts"`
+	Balances struct {
+		Authorized                      string `json:"authorized"`
+		AuthorizedToMaintainLiabilities string `json:"authorized_to_maintain_liabilities"`
+		Unauthorized                    string `json:"unauthorized"`
+	} `json:"balances"`
 	Links struct {
 		Toml struct {
 			Href string `json:"href"`
@@ -383,6 +432,9 @@ type Client struct {
 	lastURLMu sync.Mutex
 	HTTP      *http.Client
 	UserAgent string
+	// MaxRetryAfter caps how long the client waits on HTTP 429 before failing
+	// fast or moving to the next endpoint. Zero uses DefaultMaxRetryAfter.
+	MaxRetryAfter time.Duration
 }
 
 // New returns a Client for the given Horizon base URL, defaulting to pubnet.
@@ -535,6 +587,117 @@ func parseLatestLedger(h http.Header) int64 {
 	return 0
 }
 
+// parseRetryAfter parses an RFC 9110 Retry-After header value, which may be
+// either a non-negative integer number of seconds or an HTTP-date.
+func parseRetryAfter(header string, now time.Time) (time.Duration, bool) {
+	v := strings.TrimSpace(header)
+	if v == "" {
+		return 0, false
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil && secs >= 0 {
+		const maxSecs = int64(math.MaxInt64 / time.Second)
+		if secs > maxSecs {
+			return math.MaxInt64, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		d := t.Sub(now)
+		if d < 0 {
+			d = 0
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+// retryBudget returns the maximum duration the client may sleep for a 429
+// Retry-After response, bounded by MaxRetryAfter (or DefaultMaxRetryAfter),
+// the HTTP client timeout, and any remaining context deadline.
+func (c *Client) retryBudget(ctx context.Context) time.Duration {
+	budget := c.MaxRetryAfter
+	if budget <= 0 {
+		budget = DefaultMaxRetryAfter
+	}
+	if c.HTTP != nil && c.HTTP.Timeout > 0 && budget > c.HTTP.Timeout {
+		budget = c.HTTP.Timeout
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		rem := time.Until(deadline)
+		if rem < 0 {
+			rem = 0
+		}
+		if rem < budget {
+			budget = rem
+		}
+	}
+	return budget
+}
+
+// waitForRetry sleeps for d or returns early if ctx is cancelled.
+func waitForRetry(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("context cancelled: %w", err)
+		}
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("context cancelled: %w", ctx.Err())
+	case <-timer.C:
+		return nil
+	}
+}
+
+// doGETWithRetry performs a GET request to baseURL+path, honouring HTTP 429
+// with a single bounded Retry-After wait. The caller must close the returned
+// response body when err is nil.
+func (c *Client) doGETWithRetry(ctx context.Context, baseURL, path string, recordSkew bool) (*http.Response, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+		if err != nil {
+			return nil, fmt.Errorf("horizon: build request %s on %s: %w", path, baseURL, err)
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", c.UserAgent)
+
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("horizon: get %s on %s: %w", path, baseURL, err)
+		}
+		if recordSkew {
+			clockskew.Record(req.Context(), "horizon", resp.Request.URL.String(),
+				resp.Header.Get("Date"), time.Now().UTC())
+		}
+		if resp.StatusCode != http.StatusTooManyRequests {
+			return resp, nil
+		}
+
+		retryHeader := resp.Header.Get("Retry-After")
+		_ = resp.Body.Close()
+
+		if attempt == 1 {
+			return nil, fmt.Errorf("%w: %s on %s: still rate limited after retry", ErrRateLimited, path, baseURL)
+		}
+
+		wait, ok := parseRetryAfter(retryHeader, time.Now().UTC())
+		if !ok {
+			wait = defaultMissingRetryAfter
+		}
+		budget := c.retryBudget(ctx)
+		if wait > budget {
+			return nil, fmt.Errorf("%w: %s on %s: retry-after %s exceeds budget %s", ErrRateLimited, path, baseURL, wait, budget)
+		}
+		if err := waitForRetry(ctx, wait); err != nil {
+			return nil, fmt.Errorf("horizon: get %s on %s: rate limit wait: %w", path, baseURL, err)
+		}
+	}
+	return nil, fmt.Errorf("%w: %s on %s", ErrRateLimited, path, baseURL)
+}
+
 // LatestLedger returns the latest ledger sequence from Horizon's root endpoint (GET /).
 func (c *Client) LatestLedger(ctx context.Context) (int64, error) {
 	var root struct {
@@ -548,32 +711,24 @@ func (c *Client) LatestLedger(ctx context.Context) (int64, error) {
 	} else {
 		urls = []string{c.BaseURL}
 	}
-	for i, url := range urls {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/", nil)
+	for i, baseURL := range urls {
+		resp, err := c.doGETWithRetry(ctx, baseURL, "/", false)
 		if err != nil {
-			if i+1 < len(urls) {
+			if ctx.Err() == nil && i+1 < len(urls) {
 				continue
 			}
-			return 0, fmt.Errorf("horizon: build root request: %w", err)
+			return 0, err
 		}
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", c.UserAgent)
-
-		resp, err := c.HTTP.Do(req)
-		if err != nil {
-			if i+1 < len(urls) {
-				continue
-			}
-			return 0, fmt.Errorf("horizon: get /: %w", err)
-		}
-		defer resp.Body.Close() // nolint:errcheck
 		if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
 			if i+1 < len(urls) {
 				continue
 			}
 			return 0, fmt.Errorf("horizon: get /: status %d", resp.StatusCode)
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&root); err != nil {
+		err = json.NewDecoder(resp.Body).Decode(&root)
+		_ = resp.Body.Close()
+		if err != nil {
 			if i+1 < len(urls) {
 				continue
 			}
@@ -590,6 +745,8 @@ func (c *Client) LatestLedger(ctx context.Context) (int64, error) {
 
 // getWithLedger fetches from Horizon, trying each URL in BaseURLs in order.
 // On 404 it returns ErrNotFound immediately (404 is a valid answer, not an outage).
+// On 429 it honours Retry-After within the configured budget, retrying once
+// before failing over to the next URL or returning ErrRateLimited.
 // On transport errors or 5xx it fails over to the next URL.
 // On 200 it decodes the response and returns the ledger sequence.
 func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64, error) {
@@ -601,41 +758,29 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 		urls = []string{c.BaseURL}
 	}
 
-	for i, url := range urls {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+path, nil)
+	for i, baseURL := range urls {
+		resp, err := c.doGETWithRetry(ctx, baseURL, path, true)
 		if err != nil {
-			if i+1 < len(urls) {
+			if ctx.Err() == nil && i+1 < len(urls) {
 				continue
 			}
-			return 0, fmt.Errorf("horizon: build request %s on %s: %w", path, url, err)
+			return 0, err
 		}
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", c.UserAgent)
-
-		resp, err := c.HTTP.Do(req)
-		if err != nil {
-			// Transport error: fail over to next URL if available, otherwise return.
-			if i+1 < len(urls) {
-				continue
-			}
-			return 0, fmt.Errorf("horizon: get %s on %s: %w", path, url, err)
-		}
-		defer resp.Body.Close() // nolint:errcheck
-
-		clockskew.Record(req.Context(), "horizon", resp.Request.URL.String(),
-			resp.Header.Get("Date"), time.Now().UTC())
 
 		if resp.StatusCode == http.StatusNotFound {
+			_ = resp.Body.Close()
 			// 404 is a valid answer — the asset/account is not on this endpoint.
 			// Do not fail over; return ErrNotFound immediately.
 			return 0, fmt.Errorf("%w: %s", ErrNotFound, path)
 		}
 		if resp.StatusCode != http.StatusOK {
+			status := resp.StatusCode
+			_ = resp.Body.Close()
 			// 5xx or other error: fail over to next URL if available.
 			if i+1 < len(urls) {
 				continue
 			}
-			return 0, fmt.Errorf("horizon: get %s on %s: status %d", path, url, resp.StatusCode)
+			return 0, fmt.Errorf("horizon: get %s on %s: status %d", path, baseURL, status)
 		}
 
 		ledgerSeq := parseLatestLedger(resp.Header)
@@ -647,21 +792,24 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 
 		dec := json.NewDecoder(resp.Body)
 		if err := dec.Decode(out); err != nil {
-			return 0, fmt.Errorf("horizon: decode %s on %s: %w", path, url, err)
+			_ = resp.Body.Close()
+			return 0, fmt.Errorf("horizon: decode %s on %s: %w", path, baseURL, err)
 		}
 		// Decode accepts a valid first value and silently ignores anything after
 		// it. A response is either one JSON document or a decode error, never a
 		// record extracted from a larger or malformed payload.
 		var extra json.RawMessage
 		if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+			_ = resp.Body.Close()
 			if err == nil {
 				err = errors.New("unexpected data after top-level value")
 			}
-			return 0, fmt.Errorf("horizon: decode %s on %s: trailing data: %w", path, url, err)
+			return 0, fmt.Errorf("horizon: decode %s on %s: trailing data: %w", path, baseURL, err)
 		}
+		_ = resp.Body.Close()
 		// Record the URL that answered for evidence attribution.
 		c.lastURLMu.Lock()
-		c.LastURL = url
+		c.LastURL = baseURL
 		c.lastURLMu.Unlock()
 		return ledgerSeq, nil
 	}

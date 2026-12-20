@@ -22,7 +22,7 @@ async function run(name, o = {}) {
     mergeable: o.mergeable ?? true, mergeable_state: o.state ?? 'clean',
   };
   const data = {
-    list: [pr], files: [{ filename: o.file ?? 'docs/x.md' }], runs: [], comments: [],
+    list: [pr], files: o.files ?? [{ filename: o.file ?? 'docs/x.md' }], runs: [], comments: [],
     checks: o.checks ?? GREEN, reviews: o.reviews ?? [],
   };
   const rest = {
@@ -37,7 +37,16 @@ async function run(name, o = {}) {
     },
     checks: { listForRef: 'checks' },
     actions: { listWorkflowRunsForRepo: 'runs' },
-    repos: { getCombinedStatusForRef: async () => ({ data: { statuses: o.statuses ?? SCAN_OK } }) },
+    repos: {
+      getCombinedStatusForRef: async () => ({ data: { statuses: o.statuses ?? SCAN_OK } }),
+      // Repository roles by login; a login missing here is a 404, as GitHub answers for a non-collaborator.
+      getCollaboratorPermissionLevel: async ({ username }) => {
+        const roles = o.roles ?? { maint: 'maintain', admin: 'admin', writer: 'write' };
+        if (o.roleError || !(username in roles)) throw new Error('Not Found');
+        const role = roles[username];
+        return { data: { role_name: role, permission: role === 'maintain' ? 'write' : role } };
+      },
+    },
     issues: {
       listComments: 'comments',
       createComment: async (a) => { comment = a.body; },
@@ -64,7 +73,8 @@ async function run(name, o = {}) {
   if (!ok) { console.log('     merged:', merged, '| comment:', comment.slice(0, 200).replace(/\n/g, ' ')); process.exitCode = 1; }
 }
 
-const review = (user, state) => ({ user: { login: user }, state });
+const review = (user, state, commit = 'abc1234') => ({ user: { login: user }, state, commit_id: commit });
+const HOLD = 'A maintainer must approve changes to workflows and scripts';
 
 (async () => {
   // Merges
@@ -98,4 +108,44 @@ const review = (user, state) => ({ user: { login: user }, state });
   await run('security-hold label', { labels: ['security-hold'], expectComment: 'security-hold' });
   await run('no-automerge label', { labels: ['no-automerge'] });
   await run('changes requested', { reviews: [review('r', 'CHANGES_REQUESTED')], expectComment: 'Changes requested' });
+
+  // Workflows and scripts need a maintainer's approval of the head commit (#798).
+  await run('workflow change without review is held', { file: '.github/workflows/release.yml', expectComment: HOLD });
+  await run('scripts/ change without review is held', { file: 'scripts/merge-gate.sh', expectComment: HOLD });
+  await run('bot change without review is held', { file: '.github/scripts/automerge.js', expectComment: HOLD });
+  await run('a rename out of .github/ is held', {
+    files: [{ filename: 'docs/old-ci.yml', previous_filename: '.github/workflows/ci.yml' }], expectComment: HOLD,
+  });
+  await run('one guarded file among others is held', {
+    files: [{ filename: 'docs/x.md' }, { filename: 'internal/a.go' }, { filename: '.github/dependabot.yml' }], expectComment: HOLD,
+  });
+  await run('workflow change approved by a maintainer at the head merges', {
+    file: '.github/workflows/ci.yml', reviews: [review('maint', 'APPROVED')], expectMerge: true,
+  });
+  await run('workflow change approved by an admin at the head merges', {
+    file: '.github/workflows/ci.yml', reviews: [review('admin', 'APPROVED')], expectMerge: true,
+  });
+  await run('approval of an earlier commit does not count', {
+    file: '.github/workflows/ci.yml', reviews: [review('maint', 'APPROVED', 'old0000')], expectComment: 'An approval of an earlier commit does not count',
+  });
+  await run('approval by a write-role reviewer does not count', {
+    file: '.github/workflows/ci.yml', reviews: [review('writer', 'APPROVED')], expectComment: HOLD,
+  });
+  await run('approval by a non-collaborator does not count', {
+    file: 'scripts/x.sh', reviews: [review('stranger', 'APPROVED')], expectComment: HOLD,
+  });
+  await run('an unreadable role fails closed', {
+    file: 'scripts/x.sh', reviews: [review('maint', 'APPROVED')], roleError: true, expectComment: HOLD,
+  });
+  await run('a maintainer approval later dismissed does not count', {
+    file: 'scripts/x.sh', reviews: [review('maint', 'APPROVED'), review('maint', 'DISMISSED')], expectComment: HOLD,
+  });
+  await run('the author approving their own PR does not count', {
+    file: 'scripts/x.sh', reviews: [review('dev', 'APPROVED')], roles: { dev: 'maintain' }, expectComment: HOLD,
+  });
+  await run('a maintainer approval does not override changes requested by another reviewer', {
+    file: 'scripts/x.sh', reviews: [review('maint', 'APPROVED'), review('r', 'CHANGES_REQUESTED')], expectComment: 'Changes requested',
+  });
+  await run('a path that only starts like .github is not guarded', { file: '.githubx/notes.md', expectMerge: true });
+  await run('a nested scripts/ directory is not guarded', { file: 'internal/scripts/x.go', expectMerge: true });
 })();

@@ -3,6 +3,7 @@ package differential
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
@@ -164,4 +165,62 @@ func TestCompareEntryAbsentIsInconclusiveNotAgreement(t *testing.T) {
 	if res.SecondaryErr == "" {
 		t.Fatal("the absent-entry error must be carried verbatim")
 	}
+}
+
+func TestNewSubjectProviderIssuerFlags(t *testing.T) {
+	t.Run("reconciles both copies with the cautious rule", func(t *testing.T) {
+		stat := horizon.Flags{
+			AuthRequired:  true,
+			AuthImmutable: true,
+		}
+		account := horizon.Flags{
+			AuthRequired:        false,
+			AuthRevocable:       true,
+			AuthClawbackEnabled: true,
+		}
+
+		flags, err := NewSubjectProvider(&stat, &account).IssuerFlags(context.Background(), "issuer")
+		if err != nil {
+			t.Fatalf("IssuerFlags: %v", err)
+		}
+		want := horizon.Flags{
+			AuthRequired:        true,
+			AuthRevocable:       true,
+			AuthClawbackEnabled: true,
+			AuthImmutable:       false,
+		}
+		if flags != want {
+			t.Fatalf("flags = %+v, want %+v", flags, want)
+		}
+	})
+
+	t.Run("uses one available copy", func(t *testing.T) {
+		stat := horizon.Flags{AuthRequired: true}
+		flags, err := NewSubjectProvider(&stat, nil).IssuerFlags(context.Background(), "issuer")
+		if err != nil {
+			t.Fatalf("IssuerFlags: %v", err)
+		}
+		if flags != stat {
+			t.Fatalf("flags = %+v, want %+v", flags, stat)
+		}
+
+		account := horizon.Flags{AuthRevocable: true}
+		flags, err = NewSubjectProvider(nil, &account).IssuerFlags(context.Background(), "issuer")
+		if err != nil {
+			t.Fatalf("IssuerFlags: %v", err)
+		}
+		if flags != account {
+			t.Fatalf("flags = %+v, want %+v", flags, account)
+		}
+	})
+
+	t.Run("reports no primary reading", func(t *testing.T) {
+		flags, err := NewSubjectProvider(nil, nil).IssuerFlags(context.Background(), "issuer")
+		if !errors.Is(err, ErrNoPrimaryReading) {
+			t.Fatalf("err = %v, want ErrNoPrimaryReading", err)
+		}
+		if flags != (horizon.Flags{}) {
+			t.Fatalf("flags = %+v, want zero flags", flags)
+		}
+	})
 }

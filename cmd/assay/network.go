@@ -4,6 +4,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
@@ -14,16 +16,22 @@ import (
 // given; empty leaves the network to follow the Horizon URL.
 func networkFlag(fs *flag.FlagSet, def string) *string {
 	return fs.String("network", def,
-		"network to scan: pubnet or testnet (default: the one the Horizon URL serves)")
+		"network to scan: pubnet, testnet, or a private passphrase with -horizon (default: the one the Horizon URL serves)")
 }
 
 // selectNetwork reconciles -network with the Horizon URL. With no URL given,
-// the network chooses the SDF endpoint.
+// the network chooses the SDF endpoint. When a custom (non-SDF) Horizon URL is
+// given without -network, startup fails rather than guessing pubnet.
 //
 // declare is non-empty only when the URL is not an SDF host, so the scanner
 // cannot work the network out itself and must be told.
 func selectNetwork(name, horizonURL string) (hz string, declare horizon.Network, err error) {
 	if name == "" {
+		if horizonURL != "" {
+			if _, err := horizon.NetworkFor(horizonURL); err != nil {
+				return "", "", usagef("Horizon at %s is not a known SDF host; pass -network pubnet or -network testnet to declare which ledger it serves", horizonURL)
+			}
+		}
 		return horizonURL, "", nil
 	}
 	want, err := horizon.ParseNetwork(name)
@@ -31,7 +39,10 @@ func selectNetwork(name, horizonURL string) (hz string, declare horizon.Network,
 		return "", "", usagef("-network: %v", err)
 	}
 	if horizonURL == "" {
-		return horizon.DefaultURLFor(want), "", nil
+		if endpoint := horizon.DefaultURLFor(want); endpoint != "" {
+			return endpoint, "", nil
+		}
+		return "", "", usagef("a custom network passphrase requires -horizon or ASSAY_HORIZON_URL")
 	}
 	served, err := horizon.NetworkFor(horizonURL)
 	if err != nil {
@@ -63,4 +74,24 @@ func declareNetwork(d commandDeps, n horizon.Network) commandDeps {
 		return report, nil
 	}
 	return d
+}
+
+// registryNetworkFlags keeps the historical SAC derivation default for one
+// release. A scan network must never silently retarget a registry lookup.
+func registryNetworkFlags(fs *flag.FlagSet, stderr io.Writer) *string {
+	name := os.Getenv("ASSAY_REGISTRY_NETWORK")
+	if name == "" {
+		name = "testnet"
+		if old := os.Getenv("ASSAY_NETWORK"); old != "" {
+			name = old
+			_, _ = fmt.Fprintln(stderr, "ASSAY_NETWORK is deprecated for registry reads; use ASSAY_REGISTRY_NETWORK or -registry-network")
+		}
+	}
+	fs.StringVar(&name, "network", name, "legacy alias for -registry-network")
+	fs.StringVar(&name, "registry-network", name, "registry SAC network (env ASSAY_REGISTRY_NETWORK)")
+	return &name
+}
+
+func verifyScanNetwork(fs *flag.FlagSet) *string {
+	return fs.String("scan-network", os.Getenv("ASSAY_SCAN_NETWORK"), "network for the live Horizon scan (env ASSAY_SCAN_NETWORK)")
 }
