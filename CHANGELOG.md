@@ -129,6 +129,8 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-20 — Attester env/flag parity, history retention, and mechanics/reputation fixes.** `assay-attester` supports `-horizon-url`, `-contract-id`, `-signer-secret`, and `ASSAY_ATTESTER_*` environment variables with CLI flags taking precedence (#740). `internal/history` enforces retention limits on `history.Store` (#741). `internal/mechanics` and `internal/scan` fix reputation `not_applicable` handling when home domain is missing and align testnet reputation checks (#742, #743).
+
 - **2026-12-19 — Serve rate limiter flags, restricted trustline distribution,
   and release binary `govulncheck`.** `assay serve` accepts `-scan-rate`,
   `-scan-burst`, `-exposure-rate` and `-exposure-burst` (plus matching
