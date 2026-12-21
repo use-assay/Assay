@@ -10,6 +10,7 @@ github.com/use-assay/assay/cmd/eval	59.1
 github.com/use-assay/assay/cmd/refreshfixture	72.6
 github.com/use-assay/assay/cmd/sbom	68.8
 github.com/use-assay/assay/internal/api	85.6
+github.com/use-assay/assay/internal/archive	62.0
 github.com/use-assay/assay/internal/assetlist	92.3
 github.com/use-assay/assay/internal/attest	94.6
 github.com/use-assay/assay/internal/attester	81.5

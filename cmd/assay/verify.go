@@ -532,15 +532,15 @@ func runVerify(args []string, d commandDeps) error {
 			Flags          horizon.Flags `json:"flags"`
 		}{asset.Issuer, header.LedgerSeq, fmt.Sprintf("%x", header.BucketListHash), flags}
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := json.NewEncoder(d.stdout)
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(result); err != nil {
 				return fmt.Errorf("verify -at-ledger: encode: %w", err)
 			}
 		} else {
-			fmt.Printf("issuer %s at checkpoint %d (ledger %d)\n", result.Issuer, header.LedgerSeq, *atLedger)
-			fmt.Printf("bucket list hash %s\n", result.BucketListHash)
-			fmt.Printf("flags: auth_required=%t auth_revocable=%t auth_immutable=%t auth_clawback_enabled=%t\n",
+			_, _ = fmt.Fprintf(d.stdout, "issuer %s at checkpoint %d (ledger %d)\n", result.Issuer, header.LedgerSeq, *atLedger)
+			_, _ = fmt.Fprintf(d.stdout, "bucket list hash %s\n", result.BucketListHash)
+			_, _ = fmt.Fprintf(d.stdout, "flags: auth_required=%t auth_revocable=%t auth_immutable=%t auth_clawback_enabled=%t\n",
 				flags.AuthRequired, flags.AuthRevocable, flags.AuthImmutable, flags.AuthClawbackEnabled)
 		}
 		return nil

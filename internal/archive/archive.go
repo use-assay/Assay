@@ -151,6 +151,7 @@ type Client struct {
 	HTTPClient *http.Client
 }
 
+// Fetch returns the bytes of one archive file, refusing a non-200 answer.
 func (c *Client) Fetch(ctx context.Context, path string) ([]byte, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	hc := c.HTTPClient
@@ -159,17 +160,21 @@ func (c *Client) Fetch(ctx context.Context, path string) ([]byte, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+strings.TrimLeft(path, "/"), nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("archive: request %s: %w", path, err)
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("archive: GET %s: %w", path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("archive: GET %s: HTTP %d", path, resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return nil, fmt.Errorf("archive: read %s: %w", path, err)
+	}
+	return body, nil
 }
 
 var bucketHref = regexp.MustCompile(`bucket-[0-9a-f]{64}`)

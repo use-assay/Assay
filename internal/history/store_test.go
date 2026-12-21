@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,9 @@ func TestStoreFileRetentionPersists(t *testing.T) {
 // the second Open refuses with a clear, matchable error, and ownership returns
 // to a later caller once the first store is closed.
 func TestOpenRefusesSecondWriter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the history lock needs flock; on Windows it is a documented no-op")
+	}
 	path := filepath.Join(t.TempDir(), "history.jsonl")
 
 	first, err := history.Open(path)

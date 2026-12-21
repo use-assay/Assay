@@ -11,6 +11,7 @@ its variable, and the variable beats the built-in default.
 | `ASSAY_RPC_URL` | `verify`, `serve`, `registry-history`, `doctor`, SAC reads in `internal/scan` | `https://soroban-testnet.stellar.org` for the registry; the network's public RPC for SAC reads | Soroban RPC endpoint. Flags: `-registry-rpc`, `-rpc`. |
 | `ASSAY_STELLAREXPERT_URL` | `internal/scan`, `internal/stellarexpert`, `doctor`, `scripts/directorychurn` | `https://api.stellar.expert` | stellar.expert API base for directory and holder evidence. |
 | `ASSAY_SAC_ADMIN_RPC_URL` | `internal/scan` | unset (SAC admin read skipped) | Soroban RPC used to read a Stellar Asset Contract's admin. |
+| `ASSAY_ARCHIVE_URL` | `verify` | the SDF testnet history archive | History archive read by `verify -at-ledger`. Flag: `-archive-url`. |
 | `ASSAY_CONTRACT_ID` | `verify`, `registry-history` | the deployed registry (`CBK4FBIH…XQ73`) | Registry contract id. Flag: `-contract`. |
 | `ASSAY_REGISTRY_NETWORK` | `verify`, `registry-history` | `testnet` | Network the registry's SAC ids are derived for. Flags: `-registry-network` (or the legacy `-network`). |
 | `ASSAY_SCAN_NETWORK` | `serve`, `verify` | `pubnet` | Network of the live Horizon scan. Flags: `-network` on `serve`, `-scan-network` on `verify`. |
