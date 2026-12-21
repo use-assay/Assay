@@ -45,9 +45,13 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		{"Observation", reflect.TypeOf(temporal.Observation{})},
 		{"Transition", reflect.TypeOf(temporal.Transition{})},
 		{"History", reflect.TypeOf(historyResponse{})},
+		// The batch request and one report-or-error result per asset.
+		{"BatchRequest", reflect.TypeOf(batchRequest{})},
+		{"BatchResponse", reflect.TypeOf(batchResponse{})},
+		{"BatchResult", reflect.TypeOf(batchResult{})},
 		// The exposure response and its per-asset entries.
 		{"Exposure", reflect.TypeOf(exposureResponse{})},
-		{"ExposureAsset", reflect.TypeOf(exposureAsset{})},
+		{"ExposureAsset", reflect.TypeOf(ExposureAsset{})},
 		// The readiness response, per upstream.
 		{"Readiness", reflect.TypeOf(Readiness{})},
 		{"UpstreamStatus", reflect.TypeOf(UpstreamStatus{})},

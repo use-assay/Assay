@@ -100,6 +100,18 @@ Go, the Rust channel and targets from `assay-contracts/rust-toolchain.toml`,
 and the `stellar` CLI version from the toolchain table below, so the versions
 are read from the repo's pins rather than repeated in the container file.
 
+The **Dev container** workflow (`.github/workflows/devcontainer.yml`) builds
+that image and runs `make doctor`, `go test ./...` and `make contract-test`
+inside it. It runs when the container, a pinned version or the doctor changes,
+and fails when a version is bumped in one place only. To run the same check
+locally, build from the repository root, because the Dockerfile copies the pin
+files from there:
+
+```sh
+docker build -t assay-dev -f .devcontainer/Dockerfile .
+docker run --rm -v "$PWD":/workspace -w /workspace assay-dev make doctor
+```
+
 Shell scripts are checked with ShellCheck at warning severity in CI. Run the
 same check locally from the repository root:
 
@@ -320,6 +332,23 @@ The checklist it prints (also in the PR template) covers the part CI cannot
 check: no unjustified dependency, no threshold moved without a reason
 traceable to the attestation run, nothing published that the evidence does
 not support.
+
+### Documented commands are tested
+
+`go test ./cmd/assay/ -run DocExamples` runs every `assay` command shown in a
+shell fence in `README.md`, `CONTRIBUTING.md` and `docs/*.md`, offline, against
+stubbed sources. When you add or change an example:
+
+- Put commands in a `sh`, `bash`, `shell` or `console` fence. An `./assay`
+  command in an unmarked fence fails the test.
+- An example must exit 0. If it is meant to fail, say so on the same line, for
+  example `# expect: exit 5`, and the test checks for that code.
+- Use the existing placeholders (`CODE-ISSUER`, `HASH`, `C...`, `$ISSUER`), or
+  add a new one to `cmd/assay/doc_examples_test.go`.
+- A command that cannot run offline goes in `docExampleAllowlist` in that file,
+  with the reason.
+
+### Tests and the network
 
 Tests must not require network access. Fetchers are interfaces; tests use
 fixtures captured from real responses under `internal/*/testdata/`. When you

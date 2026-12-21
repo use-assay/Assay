@@ -372,3 +372,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md). The short version: implement the
 interface, verify every flag name and endpoint against a live source, and add
 eval subjects for both a true positive **and** a legitimate use of the same
 mechanics. A check whose judgment is not evaluated does not ship.
+
+### Protocol-impossible issuer flag combinations (CAP-0035)
+
+Under CAP-0035, `auth_clawback_enabled` cannot be set on the Stellar ledger without `auth_revocable`. If either the asset record or the issuer account record reports `auth_clawback_enabled` with `auth_revocable` unset before reconciliation, `CapabilityCheck` treats it as a source fault, marks the finding `Undetermined` (`Unevaluated`), and cites both source URLs.

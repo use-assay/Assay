@@ -40,9 +40,20 @@ type Scanner interface {
 	ScanWithHolder(ctx context.Context, a mechanics.Asset, holder string) (*mechanics.Report, error)
 }
 
+// BatchScanner resolves and scans assets for POST /api/v1/scan/batch.
+// BatchScanner is injectable so batch behavior can be tested without network
+// access; production leaves it nil and uses Server.Scanner.
+type BatchScanner interface {
+	ResolveAsset(ctx context.Context, raw string) (mechanics.Asset, error)
+	ScanWithHolder(ctx context.Context, a mechanics.Asset, holder string) (*mechanics.Report, error)
+}
+
 // Server serves scan results and recorded observation history.
 type Server struct {
 	Scanner *scan.Scanner
+	// BatchScanner is the resolver/scanner used by the batch endpoint.
+	// Nil uses Scanner.
+	BatchScanner BatchScanner
 	// History stores one observation per successful scan. It is a pointer so a
 	// caller can replace the default in-memory store with a file-backed one
 	// (history.Open) or with a pre-seeded store in a test.
@@ -82,6 +93,12 @@ type Server struct {
 	// public deployments should configure this to protect upstream services
 	// (Horizon, StellarExpert) from being hammered under Assay's User-Agent.
 	ScanLimiter *RateLimiter
+	// BatchConcurrency bounds concurrent item scans in one batch request.
+	// Zero uses DefaultBatchConcurrency.
+	BatchConcurrency int
+	// BatchTimeout bounds the whole batch request. Zero uses
+	// DefaultBatchTimeout.
+	BatchTimeout time.Duration
 	// EventsLimiter bounds concurrent SSE connections for GET /api/v1/events.
 	// When nil, Handler installs a default limiter.
 	EventsLimiter *EventsLimiter
@@ -122,6 +139,7 @@ func NewServer(log *slog.Logger) *Server {
 var Routes = []string{
 	"GET /api/v1/meta",
 	"GET /api/v1/scan",
+	"POST /api/v1/scan/batch",
 	"GET /api/v1/history",
 	"GET /api/v1/events",
 	"GET /api/v1/exposure",
@@ -173,6 +191,7 @@ func (s *Server) Handler() http.Handler {
 	handlers := map[string]http.HandlerFunc{
 		"GET /api/v1/meta":        s.handleMeta,
 		"GET /api/v1/scan":        scanHandler,
+		"POST /api/v1/scan/batch": s.handleBatchScan,
 		"GET /api/v1/history":     s.handleHistory,
 		"GET /api/v1/events":      s.handleEvents,
 		"GET /api/v1/exposure":    s.withExposureLimit(limiter, s.handleExposure),

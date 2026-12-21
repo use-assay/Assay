@@ -494,7 +494,7 @@ When a scan is undetermined, `./assay attestation` refuses to output on-chain ar
 Run `./assay attestation -raw` for the undetermined REPO scan:
 
 ```sh
-ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -raw REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR
+ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -raw REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR  # expect: exit 5
 ```
 
 Captured output:
@@ -506,7 +506,7 @@ assay: attest: scan is undetermined, so there is nothing to attest: reputation c
 Run `./assay attestation -preimage` for the undetermined REPO scan:
 
 ```sh
-ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -preimage REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR
+ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -preimage REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR  # expect: exit 5
 ```
 
 Captured output:
