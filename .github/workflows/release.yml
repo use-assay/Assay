@@ -29,11 +29,81 @@ permissions:
   # fails with "Resource not accessible by integration".
   attestations: write
 
+  # The tag build publishes to GHCR. This job-specific permission is granted
+  # by the container job below; releases do not need package access.
+  packages: read
+
 jobs:
+  container:
+    name: publish container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # docker/setup-qemu-action@v4.4.0
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+
+      # docker/setup-buildx-action@v4.4.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - name: configure image
+        id: image
+        shell: bash
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY,,}/assay"
+          {
+            echo "name=$name"
+            echo 'tags<<EOF'
+            echo "${name}:${GITHUB_REF_NAME}"
+            if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+              echo "${name}:latest"
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      # docker/login-action@v4.8.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: build and push
+        id: push
+        # docker/build-push-action@v7.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+
+      - name: attest image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
   release:
     name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: container
+    env:
+      IMAGE_DIGEST: ${{ needs.container.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,8 +122,8 @@ jobs:
       - name: validate the tag
         run: |
           tag="${GITHUB_REF_NAME}"
-          if ! printf '%s' "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::tag $tag is not vMAJOR.MINOR.PATCH"
+          if ! printf '%s' "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag $tag is not vMAJOR.MINOR.PATCH[prerelease]"
             exit 1
           fi
           if [ "$(git cat-file -t "refs/tags/$tag")" != "tag" ]; then
@@ -245,6 +315,11 @@ jobs:
             printf '%s\n' "$message" | grep -E '^Preimage: |^ABI: ' | sed 's/^/- /'
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 dist/assay.sha256)\`"
+            echo
+            echo "## Container image"
+            echo
+            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY,,}/assay:${tag}\`"
+            echo "Digest: \`${IMAGE_DIGEST}\`"
           } > dist/notes.md
 
       # Attesting before publishing keeps the release gated on the attestation:
@@ -281,10 +356,15 @@ jobs:
             echo "::error::release ${GITHUB_REF_NAME} already exists; delete it deliberately rather than re-running"
             exit 1
           fi
-          gh release create "${GITHUB_REF_NAME}" dist/assay dist/assay.sha256 dist/assay.cdx.json dist/assay.cdx.json.sha256 \
+          prerelease=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" dist/assay dist/assay.sha256 \
             --repo "${GITHUB_REPOSITORY}" \
             --title "assay ${GITHUB_REF_NAME}" \
             --notes-file dist/notes.md \
+            "${prerelease[@]}" \
             --verify-tag
 
   cross:

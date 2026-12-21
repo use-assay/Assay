@@ -47,7 +47,7 @@ fn fail_closed_stale_refused_at_every_threshold() {
     let asset = Address::generate(&env);
 
     env.ledger().set_timestamp(1_000);
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     env.ledger().set_timestamp(1_000 + 601);
     for threshold in 0..=SEVERITY_CRITICAL {
@@ -71,12 +71,19 @@ fn fail_closed_rejected_writes_leave_the_asset_unattested() {
     let asset = Address::generate(&env);
     let other = Address::generate(&env);
 
-    let _ = client.try_attest(&asset, &(SEVERITY_CRITICAL + 1), &0, &hash(&env));
+    let _ = client.try_attest(
+        &asset,
+        &(SEVERITY_CRITICAL + 1),
+        &0,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     let _ = client.try_attest(
         &asset,
         &SEVERITY_MEDIUM,
         &MECH_CLAWBACK_ENABLED,
         &hash(&env),
+        &PREIMAGE_V4,
     );
     let _ = client
         .mock_auths(&[MockAuth {
@@ -84,18 +91,18 @@ fn fail_closed_rejected_writes_leave_the_asset_unattested() {
             invoke: &MockAuthInvoke {
                 contract: &client.address,
                 fn_name: "attest",
-                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env)).into_val(&env),
+                args: (&asset, SEVERITY_CLEAR, 0u32, hash(&env), PREIMAGE_V4).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+        .try_attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
 
     assert_eq!(client.get_safety(&asset), None);
     assert!(!client.is_safe(&asset, &SEVERITY_CRITICAL, &0));
     assert!(!client.is_safe_masked(&asset, &0, &0));
 
     let _ = admin;
-    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env));
+    client.attest(&asset, &SEVERITY_CLEAR, &0, &hash(&env), &PREIMAGE_V4);
     assert!(client.is_safe(&asset, &SEVERITY_CLEAR, &0));
 }
 
@@ -107,7 +114,13 @@ fn fail_closed_gate_refuses_confiscation_below_high_even_if_stored() {
     let (env, client, _admin) = setup();
     let asset = Address::generate(&env);
 
-    client.attest(&asset, &SEVERITY_HIGH, &MECH_CLAWBACK_ENABLED, &hash(&env));
+    client.attest(
+        &asset,
+        &SEVERITY_HIGH,
+        &MECH_CLAWBACK_ENABLED,
+        &hash(&env),
+        &PREIMAGE_V4,
+    );
     assert!(!client.is_safe(&asset, &SEVERITY_MEDIUM, &0));
     assert!(!client.is_safe_masked(&asset, &POLICY_MASK_CONFISCATION_ONLY, &0));
     // An empty policy admits the same asset: the refusals above come from the

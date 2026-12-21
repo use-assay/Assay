@@ -56,7 +56,12 @@ pub struct Attestation {
     pub severity: u32,
     pub flags: u32,
     pub evidence_hash: BytesN<32>,
+    pub preimage_version: u32,     // encoding that produced evidence_hash (#609)
 }
+
+/// The evidence preimage encodings a write may name (assay-evidence-v1..v4).
+pub const MIN_PREIMAGE_VERSION: u32 = 1;
+pub const MAX_PREIMAGE_VERSION: u32 = 4;
 
 /// The largest batch attest_many and get_safety_many accept. The cap is
 /// derived from the live transaction resource limits; see "attest_many" below.
@@ -64,14 +69,14 @@ pub const MAX_BATCH_SIZE: u32 = 30;
 
 /// The contract's interface version, bumped on every ABI change. See
 /// "Interface versioning" below for the bump rule.
-pub const INTERFACE_VERSION: u32 = 5;
+pub const INTERFACE_VERSION: u32 = 6;
 
 pub fn get_safety(env: Env, asset: Address) -> Option<Safety>;
 pub fn version(env: Env) -> u32;
 pub fn get_safety_many(env: Env, assets: Vec<Address>) -> Result<Vec<Option<Safety>>, Error>;
 pub fn is_safe(env: Env, asset: Address, max_severity: u32, max_age_secs: u64) -> bool;
 pub fn is_safe_masked(env: Env, asset: Address, forbidden_mask: u32, max_age_secs: u64) -> bool;
-pub fn attest(env: Env, asset: Address, severity: u32, flags: u32, evidence_hash: BytesN<32>) -> Result<(), Error>;
+pub fn attest(env: Env, asset: Address, severity: u32, flags: u32, evidence_hash: BytesN<32>, preimage_version: u32) -> Result<(), Error>;
 pub fn attest_many(env: Env, attestations: Vec<Attestation>) -> Result<(), Error>;
 pub fn revoke(env: Env, asset: Address) -> Result<(), Error>;
 pub fn revoke_many(env: Env, assets: Vec<Address>) -> Result<(), Error>;
@@ -92,7 +97,7 @@ struct is a supported argument type in soroban-sdk 27.
 ## Interface versioning
 
 `version()` is a read-only entrypoint that returns the contract's interface
-version (`INTERFACE_VERSION`), currently `5`. A consumer or a drift script can
+version (`INTERFACE_VERSION`), currently `6`. A consumer or a drift script can
 call it to ask "what is this contract?" instead of inferring the interface from
 a wasm hash.
 
@@ -122,6 +127,7 @@ names a version with no row.
 | 3 | Adds `preimage_version: u32` to the stored `Safety`, written by `attest` and `attest_many`, so a verifier can tell which encoding produced `evidence_hash`. |
 | 4 | Adds `Quorum::InvalidArguments`, so a malformed `quorum` call is no longer reported as `Quorum::Unavailable`. |
 | 5 | Expands the `Attested` event to carry every stored `Safety` field other than the asset topic. |
+| 6 | `attest` takes `preimage_version: u32` as its last argument and `Attestation` gains a `preimage_version` field, so the stored version is the writer's rather than a constant `4` the contract stamped (#609). Adds `MIN_PREIMAGE_VERSION`, `MAX_PREIMAGE_VERSION` and `Error::InvalidPreimageVersion`. See "The stored preimage version is the writer's" below. |
 
 The constant is an ABI value and is parsed by the Go ABI drift test, so it
 cannot drift from the deployed interface without a red build.
@@ -136,6 +142,57 @@ cannot drift from the deployed interface without a red build.
 | `NoPendingAdmin` | 6 | `accept_admin` or `cancel_admin_transfer` with no pending transfer |
 | `BatchTooLarge` | 7 | `attest_many` with more than `MAX_BATCH_SIZE` elements |
 | `InvalidAsset` | 8 | `attest`, `attest_many` with the registry's own address, the admin's address, or a non-contract address |
+| `InvalidPreimageVersion` | 9 | `attest`, `attest_many` with `preimage_version` outside `MIN_PREIMAGE_VERSION..=MAX_PREIMAGE_VERSION` |
+
+### The stored preimage version is the writer's ([#609](https://github.com/use-assay/Assay/issues/609))
+
+Interface version 3 put `preimage_version` on-chain (#284) so a verifier would
+not have to guess which encoding produced `evidence_hash`. Until version 6 the
+contract filled it in itself, with a constant `4`, while the Go writer
+(`attest.FromReport`) picks the newest encoding the report's bindings select,
+which is v1–v3 for a report without a scanner or network binding. The registry
+was recording a guess as fact: a v3 hash stored as `4` fails `assay verify`
+under the encoding it claims, and the first v5 would have made every new write
+wrong until a redeploy.
+
+**Decision: the writer names the version, and the contract validates it.**
+Two options were on the table: make `preimage_version` an argument, or keep the
+constant and have the attester refuse anything but v4. The second only moves the
+guess to the Go side, where it breaks the same way the day the scanner moves to
+v5, so the argument was chosen:
+
+- `attest(..., evidence_hash, preimage_version)` and the `Attestation` batch
+  element carry the version. The contract stores it exactly as given, in
+  `Safety` and in the `Attested` event.
+- The version is validated with the rest of the write in the one shared
+  `validate_attestation`, so `attest_many` cannot accept what `attest` refuses.
+  Anything outside `MIN_PREIMAGE_VERSION..=MAX_PREIMAGE_VERSION` (1..=4) is
+  `InvalidPreimageVersion`, and a batch containing one is rejected whole. Zero
+  is refused because no encoding is called v0. A version above the bound is an
+  encoding this build has never seen, so a scanner that has moved past it fails
+  loudly at write time until the registry is redeployed knowing the new
+  encoding. That is the fail-closed reading: refused, never stored wrong.
+- On the Go side, `attest.Params.PreimageVersion` is the number of the encoding
+  `FromReport`/`FromReportAs` actually rendered (`attest.PreimageVersionNumber`
+  maps the tag to it), `assay attestation -raw` prints it, and
+  `scripts/attest-run.sh` passes it to `attest` as `--preimage_version`. Nothing
+  between the scanner and the contract re-derives it.
+- `attest.MinPreimageVersion` and `attest.MaxPreimageVersion` are pinned to the
+  Rust constants by `TestABIDriftPreimageVersionRange`, so a new encoding on one
+  side without the other is a red build, and `TestStoredVersionMatchesEncoding`
+  checks end to end that every version `Params` carries renders the same
+  preimage bytes and hash under the encoding it names.
+
+**Migration.** This is an ABI change and ships with the next registry redeploy
+(#326). Until then the live testnet contract (`CBK4FBIH…XQ73`) still has the
+four-argument `attest`, and `make attest` against it fails on the extra
+argument rather than writing; point `CONTRACT_ID` at a version-6 deployment.
+Attestations already on chain keep the value they were stored with: entries
+written by a version 3–5 build read `preimage_version = 4` whatever their
+encoding, so a verifier that gets a mismatch for such an entry should retry the
+lower encodings (`assay verify-preimage -version`) before concluding the hash
+is wrong. Re-attesting the corpus after the redeploy (`make reattest`) replaces
+every entry with a version the writer named.
 
 ### `attest_many`: many attestations in one transaction
 
@@ -148,8 +205,8 @@ Every element is written exactly as `attest` writes it — the same
 `Attested` event — and both entrypoints call the same validation function. A batch is
 **not** a lower bar:
 
-- `InvalidAsset`, `InvalidSeverity` and `InconsistentAttestation` are the same
-  checks, on every element. There is no batch path around the address rule or
+- `InvalidAsset`, `InvalidSeverity`, `InconsistentAttestation` and
+  `InvalidPreimageVersion` are the same checks, on every element. There is no batch path around the address rule or
   the confiscation invariant.
 - `require_auth` on the admin is required, as for `attest`. An empty batch is
   authorized too: who may call an entrypoint is a property of the entrypoint,

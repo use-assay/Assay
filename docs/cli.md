@@ -28,7 +28,7 @@ usage:
                                   compare a stored hash with canonical preimage bytes
   assay checks                    print every check's ID and description
   assay serve [-addr] [-history PATH] [-history-retention N] [-observe FILE] [-observe-interval DURATION]
-              [-attested FILE [-registry-rpc URL] [-staleness-window D]]
+              [-attested FILE [-registry-rpc URL] [-staleness-window D]] [-record DIR | -replay DIR]
                                   serve the HTTP API and UI
   assay healthcheck [-url URL]
                                   probe a running server's /healthz endpoint
@@ -104,6 +104,11 @@ The serve command additionally accepts:
                           (env ASSAY_RPC_URL)
   -staleness-window D     attestation age that counts as stale (default: the
                           file's cadence)
+  -record DIR             save every upstream response into DIR with a
+                          manifest, written when the server shuts down
+  -replay DIR             serve every upstream response from a recording;
+                          an unrecorded request fails instead of reaching
+                          the network
 ```
 
 Commands that consume SEP-0042 asset lists (`scan`, `attestation`, `history`,
@@ -273,7 +278,7 @@ numbers going on-chain can be inspected before a key ever touches them.
 ```sh
 ./assay attestation CODE-ISSUER       # severity, flags, evidence_hash
 ./assay attestation -preimage CODE-ISSUER   # + the bytes the hash commits to
-./assay attestation -raw CODE-ISSUER  # just `SEVERITY<TAB>FLAGS<TAB>HASH`
+./assay attestation -raw CODE-ISSUER  # just `SEVERITY<TAB>FLAGS<TAB>HASH<TAB>PREIMAGE_VERSION`
 ```
 
 `-preimage-version vN` renders the report under a historical encoding instead
@@ -292,8 +297,13 @@ verifier must re-render those bytes rather than compare against whatever the
 current scanner emits. The version the report itself binds is unchanged; only
 the rendering is. An unknown version is refused before anything is printed.
 
-With `-raw` and no `-preimage-version`, the output is unchanged: three fields,
-`SEVERITY<TAB>FLAGS<TAB>HASH`. With `-preimage-version`, a fourth field is
+With `-raw` and no `-preimage-version`, the output is the `attest()` argument
+list: four fields, `SEVERITY<TAB>FLAGS<TAB>HASH<TAB>PREIMAGE_VERSION`, where
+`PREIMAGE_VERSION` is the number of the encoding the hash was computed under
+(`3` for `assay-evidence-v3`). The registry stores that number as given
+([#609](https://github.com/use-assay/Assay/issues/609)), so it is printed rather
+than assumed; it is the last field so a script reading the first three is
+unaffected. With `-preimage-version`, a fourth field is
 appended — the hash the report renders under the version the current binary
 would pick — so a caller can tell evidence drift from metadata drift:
 

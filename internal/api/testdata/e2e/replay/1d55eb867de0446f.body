@@ -1,0 +1,98 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH"
+    },
+    "transactions": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/transactions{?cursor,limit,order}",
+      "templated": true
+    },
+    "operations": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/operations{?cursor,limit,order}",
+      "templated": true
+    },
+    "payments": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/payments{?cursor,limit,order}",
+      "templated": true
+    },
+    "effects": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/effects{?cursor,limit,order}",
+      "templated": true
+    },
+    "offers": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/offers{?cursor,limit,order}",
+      "templated": true
+    },
+    "trades": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/trades{?cursor,limit,order}",
+      "templated": true
+    },
+    "data": {
+      "href": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH/data/{key}",
+      "templated": true
+    }
+  },
+  "id": "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+  "account_id": "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+  "sequence": "60465077874068697",
+  "subentry_count": 5,
+  "inflation_destination": "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+  "home_domain": "mobius.network",
+  "last_modified_ledger": 66030645,
+  "last_modified_time": "2026-12-16T18:09:01Z",
+  "thresholds": {
+    "low_threshold": 3,
+    "med_threshold": 3,
+    "high_threshold": 3
+  },
+  "flags": {
+    "auth_required": false,
+    "auth_revocable": false,
+    "auth_immutable": false,
+    "auth_clawback_enabled": false
+  },
+  "balances": [
+    {
+      "balance": "194.6552235",
+      "buying_liabilities": "0.0000000",
+      "selling_liabilities": "0.0000000",
+      "asset_type": "native"
+    }
+  ],
+  "signers": [
+    {
+      "weight": 1,
+      "key": "GA2ABADMSTM5ARTSIV4ZDOX4FU6MYCXFF55TNLXEFQGAQJFW4ZH2G6AJ",
+      "type": "ed25519_public_key"
+    },
+    {
+      "weight": 1,
+      "key": "GAKOGXCZWHQU5GDQPJ4TRSX3A7CKMIXW5CFINWNXHZQLKAUAXEPUGTIZ",
+      "type": "ed25519_public_key"
+    },
+    {
+      "weight": 1,
+      "key": "GBMNZARCUBGKPU5NKZKSWZBTCKMUZKHXF652VQ3T75O4J7HUHKH2JOH3",
+      "type": "ed25519_public_key"
+    },
+    {
+      "weight": 1,
+      "key": "GCQ3CMOJNC2WHOA2JFRM2XSSZ5QNIZAFE3MY4HRWZERRTZ5HQGGLFO7P",
+      "type": "ed25519_public_key"
+    },
+    {
+      "weight": 1,
+      "key": "GDK32T6YYL3SOUK3XTN4ZPZM262LKZ7F73BVQ7LZSNU5AA5JAZE6GL3V",
+      "type": "ed25519_public_key"
+    },
+    {
+      "weight": 0,
+      "key": "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+      "type": "ed25519_public_key"
+    }
+  ],
+  "data": {},
+  "num_sponsoring": 0,
+  "num_sponsored": 0,
+  "paging_token": "GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH"
+}

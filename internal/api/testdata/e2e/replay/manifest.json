@@ -1,0 +1,521 @@
+{
+  "version": 1,
+  "recorded_at": "2026-12-18T08:07:46Z",
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "0eb44681ceacdd8b.body",
+      "recorded_at": "2026-12-18T08:06:44Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "5115c0070d9994ea.body",
+      "recorded_at": "2026-12-18T08:07:01Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "93a94315c0c9de1e.body",
+      "recorded_at": "2026-12-18T08:06:51Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "ed45f2603a904c70.body",
+      "recorded_at": "2026-12-18T08:07:36Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "fb89444a63e13aec.body",
+      "recorded_at": "2026-12-18T08:06:39Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "9e346cfccd533d30.body",
+      "recorded_at": "2026-12-18T08:07:24Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "fe5e971695cfc09c.body",
+      "recorded_at": "2026-12-18T08:06:33Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "75a4004acb48abab.body",
+      "recorded_at": "2026-12-18T08:07:13Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GDGTVWSM4MGS4T7Z6W4RPWOCHE2I6RDFCIFZGS3DOA63LWQTRNZNTTFF",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "30a3e0f23fe7c4d6.body",
+      "recorded_at": "2026-12-18T08:07:42Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "be398af19ada7c40.body",
+      "recorded_at": "2026-12-18T08:07:30Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "2d78a8868172f093.body",
+      "recorded_at": "2026-12-18T08:07:07Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/aqua.network",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "2803446f22975e06.body",
+      "recorded_at": "2026-12-18T08:06:33Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/circle.com",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "8259d66b25718f54.body",
+      "recorded_at": "2026-12-18T08:07:30Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/darkpool.digital",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "9ed36d5f60437e95.body",
+      "recorded_at": "2026-12-18T08:06:44Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/fchain.io",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "a00ea37b6df057a8.body",
+      "recorded_at": "2026-12-18T08:07:13Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/mobius.network",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "ac828afeca926df2.body",
+      "recorded_at": "2026-12-18T08:07:36Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/nasdaq.finance",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "ce6a2328f6055295.body",
+      "recorded_at": "2026-12-18T08:07:02Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/stronghold.co",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "7109db2aaddd6a86.body",
+      "recorded_at": "2026-12-18T08:07:07Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/ultracapital.xyz",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "9974df8c123a5cc7.body",
+      "recorded_at": "2026-12-18T08:07:24Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/directory/blocked-domains/zeam.money",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "2932f4474fbb5e5d.body",
+      "recorded_at": "2026-12-18T08:06:39Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/AQUA-GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "a5c13581e593f8aa.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/BERKSHIRE-GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "65e3896671a37f5e.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/DOGE-GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "f768b73ef56b3391.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/EURC-GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "535d3c7de6fda2f0.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/MOBI-GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "75df880ea9729357.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/SHX-GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "44ecc7834e9fb80f.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "status": 402,
+      "content_type": "application/json; charset=utf-8",
+      "body": "4fefb33bcdb56761.body",
+      "recorded_at": "2026-12-18T08:06:52Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/USDZ-GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "56a962f828f04525.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/XRP-GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "88f2598f90208ee0.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/yUSDC-GDGTVWSM4MGS4T7Z6W4RPWOCHE2I6RDFCIFZGS3DOA63LWQTRNZNTTFF",
+      "status": 402,
+      "content_type": "application/json; charset=utf-8",
+      "body": "e900c9dc5a4140e1.body",
+      "recorded_at": "2026-12-18T08:07:42Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.stellar.expert/explorer/public/asset/yXLM-GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",
+      "status": 404,
+      "content_type": "application/json",
+      "body": "b7cf81e1892ba9c7.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "404 in place of a live 402: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://aqua.network/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "text/plain",
+      "body": "6ea97a336f7c0a6f.body",
+      "recorded_at": "2026-12-18T08:06:33Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://circle.com/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "binary/octet-stream",
+      "body": "41b18e18ca961788.body",
+      "recorded_at": "2026-12-18T08:07:30Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://darkpool.digital/.well-known/stellar.toml",
+      "status": 404,
+      "content_type": "text/html",
+      "body": "02d1eeff7811af2f.body",
+      "recorded_at": "2026-12-18T08:06:47Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "670116c4cc53ec98.body",
+      "recorded_at": "2026-12-18T08:06:44Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "01225a5455bc2f27.body",
+      "recorded_at": "2026-12-18T08:07:01Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "17c9d3ddf4e04801.body",
+      "recorded_at": "2026-12-18T08:06:51Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "1d55eb867de0446f.body",
+      "recorded_at": "2026-12-18T08:07:35Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "7d4628e7e6783b85.body",
+      "recorded_at": "2026-12-18T08:06:39Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "4fe0d643fa0609a6.body",
+      "recorded_at": "2026-12-18T08:07:23Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "bfa58212fccf7e8f.body",
+      "recorded_at": "2026-12-18T08:06:32Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "36c2967c95c91636.body",
+      "recorded_at": "2026-12-18T08:07:13Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GCUZPE4MQJ2XYM7HZPTWB2B75ORVRFE5WSIH7WEGHYHZJCANHNTGFARG",
+      "status": 200,
+      "content_type": "application/hal+json",
+      "body": "a6c170cf2ab23b93.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "synthetic exposure account: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GDGTVWSM4MGS4T7Z6W4RPWOCHE2I6RDFCIFZGS3DOA63LWQTRNZNTTFF",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "bd9780695eafd2a2.body",
+      "recorded_at": "2026-12-18T08:07:41Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "3bc3c23e9ac75d7e.body",
+      "recorded_at": "2026-12-18T08:07:29Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/accounts/GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "7c4c9d7c1c04db45.body",
+      "recorded_at": "2026-12-18T08:07:07Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=AQUA&asset_issuer=GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "d4c203ab953fd389.body",
+      "recorded_at": "2026-12-18T08:06:32Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=BERKSHIRE&asset_issuer=GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "0812687e0a3188f4.body",
+      "recorded_at": "2026-12-18T08:07:01Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=DOGE&asset_issuer=GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "45772f687b83e29c.body",
+      "recorded_at": "2026-12-18T08:06:44Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=EURC&asset_issuer=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "411049e9e43814ec.body",
+      "recorded_at": "2026-12-18T08:07:29Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=MOBI&asset_issuer=GA6HCMBLTZS5VYYBCATRBRZ3BZJMAFUDKYYF6AH6MVCMGWMRDNSWJPIH",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "7563e5e040117de3.body",
+      "recorded_at": "2026-12-18T08:07:35Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=NOPE&asset_issuer=GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "7c2b7e7b9fb73b25.body",
+      "recorded_at": "2026-12-18T08:06:57Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=SHX&asset_issuer=GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "b65b254fc58e352e.body",
+      "recorded_at": "2026-12-18T08:07:07Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=USDC&asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "f787518ad5bc4d57.body",
+      "recorded_at": "2026-12-18T08:06:51Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=USDZ&asset_issuer=GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "eb8a309f3e01b92b.body",
+      "recorded_at": "2026-12-18T08:06:38Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=XRP&asset_issuer=GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "71554fca544be736.body",
+      "recorded_at": "2026-12-18T08:07:12Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=yUSDC&asset_issuer=GDGTVWSM4MGS4T7Z6W4RPWOCHE2I6RDFCIFZGS3DOA63LWQTRNZNTTFF",
+      "status": 503,
+      "content_type": "application/problem+json",
+      "body": "83686f99e1a4519f.body",
+      "recorded_at": "2026-12-18T08:07:46Z",
+      "constructed": "outage for the failed row: see README"
+    },
+    {
+      "method": "GET",
+      "url": "https://horizon.stellar.org/assets?asset_code=yXLM&asset_issuer=GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",
+      "status": 200,
+      "content_type": "application/hal+json; charset=utf-8",
+      "body": "dbe5f2bee6bad93e.body",
+      "recorded_at": "2026-12-18T08:07:23Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://mobius.network/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "text/plain",
+      "body": "e6ee57790c39c27a.body",
+      "recorded_at": "2026-12-18T08:07:36Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://nasdaq.finance/.well-known/stellar.toml",
+      "status": 404,
+      "content_type": "text/html; charset=utf-8",
+      "body": "7e740d04031b4490.body",
+      "recorded_at": "2026-12-18T08:07:02Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://stronghold.co/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "text/plain",
+      "body": "34cde9a68e53c74d.body",
+      "recorded_at": "2026-12-18T08:07:08Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://ultracapital.xyz/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "text/plain",
+      "body": "5b09a0d0176ee2d8.body",
+      "recorded_at": "2026-12-18T08:07:42Z"
+    },
+    {
+      "method": "GET",
+      "url": "https://zeam.money/.well-known/stellar.toml",
+      "status": 200,
+      "content_type": "text/plain; charset=utf-8",
+      "body": "df4c8d7ee5347092.body",
+      "recorded_at": "2026-12-18T08:06:39Z"
+    }
+  ]
+}

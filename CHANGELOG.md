@@ -64,6 +64,16 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ### safety-registry
 
+- **2026-12-18 — `INTERFACE_VERSION` 5 → 6: the writer names the preimage
+  version ([#609](https://github.com/use-assay/Assay/issues/609)).** `attest`
+  takes `preimage_version: u32` as its last argument and `Attestation` gains a
+  `preimage_version` field; the contract stores the value as given instead of
+  stamping `4` on every write. Values outside `MIN_PREIMAGE_VERSION..=MAX_PREIMAGE_VERSION`
+  (1..=4) are refused with the new `Error::InvalidPreimageVersion = 9`.
+  `assay attestation -raw` prints the version as a fourth field and
+  `make attest` submits it. Breaking: ships with the next registry redeploy
+  (#326); entries written by interface versions 3–5 read `preimage_version = 4`
+  whatever their encoding.
 - **2026-11-23 — error variants declared in ascending order.** `NotAttested`
   (5) and `NoPendingAdmin` (6) were declared out of order; they are now
   reordered to ascending numeric order so the next variant is harder to
@@ -129,6 +139,17 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-18 — account exposure in the UI, `serve -record/-replay`, browser
+  end-to-end tests.** The UI gains an account exposure mode over
+  `/api/v1/exposure` (`/?account=G…`): paged to the end, `Retry-After`
+  honoured with a visible countdown, undetermined and failed assets labelled,
+  no aggregate ([#610](https://github.com/use-assay/Assay/issues/610)). The
+  holder field accepts `M…` accounts. `assay serve` takes `-record DIR` and
+  `-replay DIR` like `scan`, and a Playwright suite in `e2e/ui` drives the UI
+  against a replayed server (`make e2e-ui`,
+  [#612](https://github.com/use-assay/Assay/issues/612)). `assay attestation
+  -raw` prints `PREIMAGE_VERSION` as a fourth field
+  ([#609](https://github.com/use-assay/Assay/issues/609)).
 - **2026-12-21 — Documented commands run as a test.** Every `assay` command in
   `README.md`, `CONTRIBUTING.md` and `docs/*.md` is run offline by
   `go test ./cmd/assay/ -run DocExamples`, so an example cannot name a flag or

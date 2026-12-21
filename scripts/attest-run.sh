@@ -97,6 +97,15 @@ else
     SEVERITY=$(printf '%s' "$params" | cut -f1)
     FLAGS=$(printf '%s' "$params" | cut -f2)
     HASH=$(printf '%s' "$params" | cut -f3 | tr -d ' \r\n')
+    # The encoding the hash was computed under. The registry stores it as
+    # given (#609), so it comes from the derivation and is never defaulted: an
+    # assay binary that does not print it is refused rather than guessed for.
+    PREIMAGE_VERSION=$(printf '%s' "$params" | cut -s -f4 | tr -d ' \r\n')
+    case "$PREIMAGE_VERSION" in
+        ''|*[!0-9]*)
+            STATUS=errored
+            REASON="assay attestation -raw printed no preimage version (got: $params); refusing to guess the encoding the hash was computed under" ;;
+    esac
 fi
 
 # 2. The SAC address, for the registry's network. Derived even for a refused
@@ -116,8 +125,10 @@ if [ -z "$STATUS" ]; then
     echo "  severity     $SEVERITY"
     echo "  flags        $FLAGS"
     echo "  evidence     $HASH"
+    echo "  preimage     v$PREIMAGE_VERSION"
     submit_out=$("$STELLAR_BIN" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" --network "$NETWORK" \
-        -- attest --asset "$SAC" --severity "$SEVERITY" --flags "$FLAGS" --evidence_hash "$HASH" 2>&1)
+        -- attest --asset "$SAC" --severity "$SEVERITY" --flags "$FLAGS" --evidence_hash "$HASH" \
+        --preimage_version "$PREIMAGE_VERSION" 2>&1)
     rc=$?
     printf '%s\n' "$submit_out"
     if [ $rc -ne 0 ]; then
@@ -156,6 +167,9 @@ mkdir -p "$(dirname "$RECORD")"
         printf '      "severity": %s,\n' "$SEVERITY"
         printf '      "flags": %s,\n' "$FLAGS"
         printf '      "evidence_hash": %s,\n' "$(json_str "$HASH")"
+        if [ -n "$PREIMAGE_VERSION" ] && [ -z "${PREIMAGE_VERSION//[0-9]/}" ]; then
+            printf '      "preimage_version": %s,\n' "$PREIMAGE_VERSION"
+        fi
     fi
     if [ "$STATUS" = attested ]; then
         printf '      "tx_hash": %s\n' "$(json_or_null "$TX_HASH")"

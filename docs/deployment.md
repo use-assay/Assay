@@ -719,6 +719,17 @@ After `accept_admin` succeeds, `new_admin` becomes the sole authorized attester 
 > [!NOTE]
 > Redeploying contract code: Adding `transfer_admin`, `accept_admin`, and `cancel_admin_transfer` requires redeploying the registry contract on testnet because Soroban contract WASM is immutable without an explicit upgrade entrypoint. Redeploying requires running `init(admin)` on the newly deployed instance and re-submitting attestations for the corpus assets.
 
+> [!NOTE]
+> Interface version 6 (#609) changes `attest` (a trailing `preimage_version`
+> argument) and the `Attestation` batch element. The live testnet registry
+> (`CBK4FBIH…XQ73`, the 2026-08-15 build) is unaffected and keeps its
+> four-argument `attest`; `make attest` from this source fails against it on
+> the extra argument rather than writing anything. Using the new interface
+> means redeploying (#326): deploy, `init(admin)`, record the new id here, and
+> re-attest the corpus (`make reattest`), which also replaces every stored
+> `preimage_version` with one the writer named. See
+> [contract-interface.md](contract-interface.md#the-stored-preimage-version-is-the-writers-609).
+
 ## What this deployment is not
 
 - **Not mainnet, and not a candidate for it.** The list below is why.

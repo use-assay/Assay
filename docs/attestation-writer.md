@@ -222,6 +222,7 @@ already writes one per invocation (`scripts/attest-run.sh`, records under
       "severity": 2,
       "flags": 18,
       "evidence_hash": "6a9e…a294",
+      "preimage_version": 4,
       "tx_hash": "3f1c…"
     }
   ]
@@ -248,6 +249,7 @@ Each entry:
 | `sac` | when derivable | The SAC address for the registry's network, even for a refused or errored asset, so the record names the address that was not written. |
 | `status` | always | Exactly one of `attested`, `refused`, `errored`. |
 | `severity`, `flags`, `evidence_hash` | the arguments were derived | The values sent (or that would have been sent) to `attest`. |
+| `preimage_version` | the scanner printed one | The encoding `evidence_hash` was computed under, sent to `attest` as given ([#609](https://github.com/use-assay/Assay/issues/609)). A derivation that prints none is recorded as `errored` and nothing is submitted. |
 | `tx_hash` | `attested` | The submitted transaction. `null` only if the CLI reported success without printing a hash: recorded as such, never guessed. |
 | `reason` | `refused`, `errored` | **Verbatim.** For `refused`, `attest`'s own refusal (undetermined, unevaluated, stale, or the confiscation invariant). For `errored`, the error from the scan, the SAC derivation or the submission. |
 

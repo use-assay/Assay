@@ -76,7 +76,7 @@ before any network calls are dispatched. It is subsequently copied to
 **What it means:** When the attestation was written into Soroban persistent storage
 on the Stellar ledger.
 
-When an attester calls `attest(env, asset, severity, flags, evidence_hash)`, the
+When an attester calls `attest(env, asset, severity, flags, evidence_hash, preimage_version)`, the
 contract reads the current ledger close time:
 ```rust
 let now = env.ledger().timestamp();

@@ -1,0 +1,12 @@
+{
+  "name": "assay-ui-e2e",
+  "private": true,
+  "description": "Browser end-to-end tests for the embedded UI, against `assay serve -replay` (#612).",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  }
+}

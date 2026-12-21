@@ -18,6 +18,7 @@ import (
 	historystore "github.com/use-assay/assay/internal/history"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/registry"
+	"github.com/use-assay/assay/internal/replay"
 	"github.com/use-assay/assay/internal/scan"
 	"github.com/use-assay/assay/internal/temporal"
 )
@@ -129,6 +130,10 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 		"Soroban RPC endpoint -attested reads the registry through (env ASSAY_RPC_URL)")
 	stalenessWindow := fs.Duration("staleness-window", 0,
 		"age after which an attestation in the -attested set counts as stale; 0 uses the file's cadence")
+	recordDir := fs.String("record", "",
+		"save every upstream response the server fetches into DIR, written on shutdown, for later -replay")
+	replayDir := fs.String("replay", "",
+		"serve every upstream response from a recording made with -record; an unrecorded request fails instead of reaching the network")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -150,6 +155,9 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 	limits, err := buildServeRateLimits(*scanRate, *scanBurst, scanBurstExplicit, *exposureRate, *exposureBurst)
 	if err != nil {
 		return err
+	}
+	if *recordDir != "" && *replayDir != "" {
+		return usagef("serve: -record and -replay are mutually exclusive")
 	}
 	if *historyRetention < 1 {
 		return usagef("serve: -history-retention must be at least 1, got %d", *historyRetention)
@@ -184,6 +192,13 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 	if declare != "" {
 		srv.Scanner.Network = declare
 	}
+	finishRecording, err := serveRecording(srv.Scanner, *recordDir, *replayDir, log)
+	if err != nil {
+		return err
+	}
+	// Runs on every exit path, including a failed listen, so a recording is
+	// written whenever the server stops.
+	defer finishRecording()
 	// Set before srv.Handler(), which builds the readiness prober once and
 	// captures the registry prober then.
 	srv.RegistryStaleness = registryStalenessProber(*attestedPath, *registryRPC, *stalenessWindow)
@@ -252,6 +267,43 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 		}
 		return nil
 	}
+}
+
+// serveRecording wires -record or -replay into the server's scanner, through
+// the same transport seam `scan -record/-replay` uses, so every scan the server
+// runs (single-asset, holder, exposure, attestation, scheduled observation)
+// fetches through it. The returned func must run when the server stops: a
+// recorder writes its manifest and bodies only then.
+//
+// Replay is what makes the browser end-to-end tests offline (#612): the UI is
+// exercised against real recorded responses, and an unrecorded request is an
+// error the scan reports rather than a silent trip to the network.
+func serveRecording(s *scan.Scanner, recordDir, replayDir string, log *slog.Logger) (func(), error) {
+	switch {
+	case recordDir != "":
+		rec, err := replay.NewRecorder(recordDir, s.Horizon.HTTP.Transport)
+		if err != nil {
+			return func() {}, fmt.Errorf("serve: record: %w", err)
+		}
+		wireTransport(s, rec)
+		log.Info("serve: recording upstream responses; written on shutdown", "dir", recordDir)
+		return func() {
+			if err := rec.Close(); err != nil {
+				log.Error("serve: recording not written", "dir", recordDir, "err", err)
+				return
+			}
+			log.Info("serve: recording written", "dir", recordDir)
+		}, nil
+	case replayDir != "":
+		rp, err := replay.NewReplayer(replayDir)
+		if err != nil {
+			return func() {}, fmt.Errorf("serve: replay: %w", err)
+		}
+		wireTransport(s, rp)
+		log.Info("serve: replaying upstream responses; the network is never reached", "dir", replayDir)
+		return func() {}, nil
+	}
+	return func() {}, nil
 }
 
 const serverWriteTimeoutMargin = 30 * time.Second

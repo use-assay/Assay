@@ -96,7 +96,7 @@ func usage(w io.Writer) {
                                   compare a stored hash with canonical preimage bytes
   assay checks                    print every check's ID and description
   assay serve [-addr] [-history PATH] [-history-retention N] [-observe FILE] [-observe-interval DURATION]
-              [-attested FILE [-registry-rpc URL] [-staleness-window D]]
+              [-attested FILE [-registry-rpc URL] [-staleness-window D]] [-record DIR | -replay DIR]
                                   serve the HTTP API and UI
   assay healthcheck [-url URL]
                                   probe a running server's /healthz endpoint
@@ -172,6 +172,11 @@ The serve command additionally accepts:
                           (env ASSAY_RPC_URL)
   -staleness-window D     attestation age that counts as stale (default: the
                           file's cadence)
+  -record DIR             save every upstream response into DIR with a
+                          manifest, written when the server shuts down
+  -replay DIR             serve every upstream response from a recording;
+                          an unrecorded request fails instead of reaching
+                          the network
 `)
 }
 

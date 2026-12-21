@@ -20,7 +20,7 @@ CONTRACT_ID ?= CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73
 STELLAR_CLI_VERSION := 27.1.0
 
 .PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
-	offline-test e2e-standalone \
+	offline-test e2e-standalone e2e-ui record-e2e-replay contract-fuzz \
 	contract-test contract-lint contract-build wasm-size \
 	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate test-merge-gate \
 	coverage-baseline test-coverage-floor sbom \
@@ -171,6 +171,35 @@ contract-lint: ## Check contract formatting and run clippy with warnings denied
 
 contract-build: ## Compile the contracts to wasm without the stellar optimizer
 	cd $(CONTRACTS) && cargo build --release --target wasm32v1-none
+
+# contract-fuzz replays the committed regression inputs, then runs the registry
+# sequence fuzzer (#611) for CONTRACT_FUZZ_SECS. It needs a nightly toolchain
+# and cargo-fuzz (see assay-contracts/fuzz/README.md). On macOS the sanitizer is
+# off and the instrumented registry dylib resolves coverage symbols at load
+# time, because Apple's linker otherwise refuses it.
+CONTRACT_FUZZ_SECS ?= 60
+ifeq ($(shell uname),Darwin)
+CONTRACT_FUZZ_ENV := RUSTFLAGS="-Clink-arg=-undefined -Clink-arg=dynamic_lookup"
+CONTRACT_FUZZ_FLAGS := --sanitizer none
+endif
+contract-fuzz: ## Replay fuzz regressions, then fuzz registry sequences for CONTRACT_FUZZ_SECS (default 60)
+	cd $(CONTRACTS)/fuzz && cargo test
+	cd $(CONTRACTS)/fuzz && $(CONTRACT_FUZZ_ENV) cargo +nightly fuzz run $(CONTRACT_FUZZ_FLAGS) registry_sequences -- -max_total_time=$(CONTRACT_FUZZ_SECS)
+
+# e2e-ui runs the browser end-to-end tests (#612): it builds ./assay, starts
+# `assay serve -replay` on the recording in internal/api/testdata/e2e/replay,
+# and drives the UI in headless Chromium with Playwright, pinned with a
+# lockfile in e2e/ui. Needs Node; after `npm ci` and the browser download it
+# runs offline. See docs/testing.md ("Browser end-to-end tests").
+e2e-ui: build ## Run the browser end-to-end tests against a replayed server
+	cd e2e/ui && npm ci --no-audit --no-fund
+	cd e2e/ui && npx playwright install chromium
+	cd e2e/ui && ASSAY_BIN="$(CURDIR)/$(BINARY)" npx playwright test
+
+# record-e2e-replay re-records that replay from the live network and checks it
+# still reproduces every state the browser tests assert. Manual only.
+record-e2e-replay: ## Re-record the e2e UI replay from the live network (manual)
+	./scripts/record-e2e-replay.sh
 
 wasm-size: ## Check the contract wasm sizes against assay-contracts/wasm-size-baseline.json
 	./scripts/check-wasm-size.sh

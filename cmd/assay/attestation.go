@@ -102,14 +102,19 @@ func runAttestation(args []string, d commandDeps) error {
 	}
 
 	if *raw {
-		// Without a requested version the format is unchanged: SEVERITY,
-		// FLAGS, HASH. With one, a fourth field carries the hash the report
+		// Without a requested version the format is the attest() argument
+		// list: SEVERITY, FLAGS, HASH, PREIMAGE_VERSION. The fourth field is
+		// the numeric encoding the hash was computed under, which the
+		// registry stores as given (#609); it is appended last so a caller
+		// cutting the first three fields is unaffected. With a requested
+		// version, the fourth field instead carries the hash the report
 		// renders under the version the current binary would pick, so a
 		// caller can tell "the evidence changed" (neither matches the
 		// recorded hash) apart from "the recorded hash belongs to another
 		// encoding" (only the current rendering matches it).
 		if *preimageVersion == "" {
-			if _, err := fmt.Fprintf(d.stdout, "%d\t%d\t%s\n", params.Severity, params.Flags, params.EvidenceHash); err != nil {
+			if _, err := fmt.Fprintf(d.stdout, "%d\t%d\t%s\t%d\n",
+				params.Severity, params.Flags, params.EvidenceHash, params.PreimageVersion); err != nil {
 				return fmt.Errorf("attestation: write: %w", err)
 			}
 			return nil

@@ -54,7 +54,7 @@ Review the following as the contract that a gate may rely on:
 | Entrypoint | Authorization | What it does |
 | --- | --- | --- |
 | `init(admin)` | none, single-shot | Sets the admin; refuses a second call |
-| `attest(asset, severity, flags, evidence_hash, attested_at, preimage_version)` | admin `require_auth` | Validates and writes one attestation, publishes `Attested` |
+| `attest(asset, severity, flags, evidence_hash, preimage_version)` | admin `require_auth` | Validates (including `preimage_version` against the known range) and writes one attestation, publishes `Attested` |
 | `attest_many(Vec<Attestation>)` | admin `require_auth` | Validates every element through the same function, then writes all or nothing; bounded by `MAX_BATCH_SIZE` |
 | `revoke(asset)` | admin `require_auth` | Removes one attestation, publishes `Revoked`; refuses a non-attested asset |
 | `get_safety(asset)` | none | Returns `Option<Safety>`; `None` for unattested and revoked |
