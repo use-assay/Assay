@@ -135,6 +135,12 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
   subcommand the CLI does not have. To make that possible `assay verify` returns
   its outcome instead of exiting the process itself; its output and exit codes
   are unchanged ([#616](https://github.com/use-assay/Assay/issues/616)).
+- **2026-12-21 — Batch scans, holder exposure, text output, and command
+  organization.** `POST /api/v1/scan/batch` scans up to 50 assets with bounded
+  concurrency and independent per-item errors. `assay scan` gains `-holder`
+  for holder-specific trustline exposure and `-format text` for a concise
+  human-readable summary. The command implementations are split into
+  per-command files without behavior changes (#755, #758, #759, #760).
 
 - **2026-12-20 — Attester env/flag parity, history retention, and mechanics/reputation fixes.** `assay-attester` supports `-horizon-url`, `-contract-id`, `-signer-secret`, and `ASSAY_ATTESTER_*` environment variables with CLI flags taking precedence (#740). `internal/history` enforces retention limits on `history.Store` (#741). `internal/mechanics` and `internal/scan` fix reputation `not_applicable` handling when home domain is missing and align testnet reputation checks (#742, #743).
 

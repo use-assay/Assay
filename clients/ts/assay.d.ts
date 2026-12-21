@@ -118,6 +118,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scan/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan a batch of assets
+         * @description Accepts up to 50 assets and scans at most 4 at once. Results stay in request order. Every item is answered independently: a failed asset returns an error in its result without failing the batch. Each item consumes one token from the configured scan rate limiter.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BatchRequest"];
+                };
+            };
+            responses: {
+                /** @description One report or error for every requested asset. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BatchResponse"];
+                    };
+                };
+                /** @description Invalid JSON, missing assets, or more than 50 assets. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                405: components["responses"]["MethodNotAllowed"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/history": {
         parameters: {
             query?: never;
@@ -575,6 +628,19 @@ export interface components {
              * @enum {string}
              */
             error_kind?: "undetermined" | "unevaluated" | "stale" | "inconsistent" | "partial_check_set" | "scan_failed";
+        };
+        BatchRequest: {
+            /** @description Asset identifiers in the order they should be returned. */
+            assets: string[];
+        };
+        BatchResponse: {
+            results: components["schemas"]["BatchResult"][];
+        };
+        BatchResult: {
+            /** @description The requested asset identifier. */
+            asset: string;
+            report?: components["schemas"]["Report"];
+            error?: components["schemas"]["Error"];
         };
         Error: {
             /** @description Human-readable description of the problem. */
