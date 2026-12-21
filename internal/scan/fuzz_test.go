@@ -87,6 +87,8 @@ func FuzzParseAsset(f *testing.F) {
 		"USDC-" + strings.ToLower(issuer),
 		"TOOLONGASSETCODE-" + issuer,
 		"US DC-" + issuer,
+		"XLM",
+		"native",
 	} {
 		f.Add(in)
 	}
@@ -97,10 +99,11 @@ func FuzzParseAsset(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in string) {
 		a, err := scan.ParseAsset(in)
 		if err != nil {
-			// A rejected input must report ErrBadAsset and must not leave a
-			// half-built asset for a caller to use by mistake.
-			if !errors.Is(err, scan.ErrBadAsset) {
-				t.Fatalf("ParseAsset(%q) error = %v, want ErrBadAsset", in, err)
+			// A rejected input must report ErrBadAsset, or ErrNativeAsset for the
+			// native asset's names, and must not leave a half-built asset for a
+			// caller to use by mistake.
+			if !errors.Is(err, scan.ErrBadAsset) && !errors.Is(err, scan.ErrNativeAsset) {
+				t.Fatalf("ParseAsset(%q) error = %v, want ErrBadAsset or ErrNativeAsset", in, err)
 			}
 			if a != (mechanics.Asset{}) {
 				t.Fatalf("ParseAsset(%q) rejected the input but returned %+v", in, a)

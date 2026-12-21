@@ -20,7 +20,7 @@
     "base": "clear",
     "severity": "clear",
     "escalated": false,
-    "undetermined": true,
+    "undetermined": false,
     "accountability": "unknown",
     "checks": {
       "capability": {
@@ -36,7 +36,8 @@
         ]
       },
       "reputation": {
-        "undetermined": true
+        "severity": "clear",
+        "escalation": true
       }
     }
   }

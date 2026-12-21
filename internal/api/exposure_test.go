@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/stellarexpert"
 )
 
@@ -484,5 +485,69 @@ func TestExposureRateLimited(t *testing.T) {
 	rec = exposureRequest(h, q, "203.0.113.8:4000")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("other client: status = %d, want 200", rec.Code)
+	}
+}
+
+// TestExposureFollowsTestnetNetwork replays an exposure request against a
+// server configured for Stellar testnet and verifies that both /api/v1/exposure
+// and a follow-up holder scan operate on the declared testnet network offline.
+func TestExposureFollowsTestnetNetwork(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := api.NewServer(log)
+	srv.Scanner.Network = horizon.TestNet
+	srv.ExposureLimiter = api.NewRateLimiter(1000, 1000)
+
+	stub := &exposureHorizonStub{trustlines: []string{"TLAA", "TLBB"}}
+	hSrv := httptest.NewServer(stub)
+	t.Cleanup(hSrv.Close)
+	srv.Scanner.Horizon.BaseURL = hSrv.URL
+
+	eSrv := httptest.NewServer(&expertStub{})
+	t.Cleanup(eSrv.Close)
+	srv.Scanner.Expert = stellarexpert.NewWithOptions(eSrv.URL, stellarexpert.Options{})
+
+	srv.Scanner.Toml.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader("[[CURRENCIES]]\n")),
+			Request:    req,
+		}, nil
+	})}
+	h := srv.Handler()
+
+	rec := exposureRequest(h, "/api/v1/exposure?account="+exposureAccount, "")
+	page := decodeExposure(t, rec)
+	if page.Account != exposureAccount {
+		t.Fatalf("account = %q, want %q", page.Account, exposureAccount)
+	}
+	if page.Total != 2 || page.Count != 2 {
+		t.Fatalf("total/count = %d/%d, want 2/2", page.Total, page.Count)
+	}
+	for _, a := range page.Assets {
+		if a.Undetermined {
+			t.Errorf("%s: unexpectedly undetermined on testnet replay: %v", a.Asset.Code, a.UndeterminedChecks)
+		}
+		if len(a.Finding) == 0 {
+			t.Errorf("%s: expected holder trustline finding", a.Asset.Code)
+		}
+	}
+
+	// Confirm the shared scanner binds the same testnet network on a holder scan.
+	scanReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/scan?asset=TLAA-"+exposureIssuer+"&holder="+exposureAccount, nil)
+	scanRec := httptest.NewRecorder()
+	h.ServeHTTP(scanRec, scanReq)
+	if scanRec.Code != http.StatusOK {
+		t.Fatalf("holder scan status = %d, want 200; body %s", scanRec.Code, scanRec.Body.String())
+	}
+	var scanBody struct {
+		Network string `json:"network"`
+	}
+	if err := json.Unmarshal(scanRec.Body.Bytes(), &scanBody); err != nil {
+		t.Fatalf("decode scan body: %v", err)
+	}
+	if scanBody.Network != string(horizon.TestNet) {
+		t.Fatalf("scan network = %q, want %q", scanBody.Network, horizon.TestNet)
 	}
 }

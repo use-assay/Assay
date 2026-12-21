@@ -494,7 +494,7 @@ When a scan is undetermined, `./assay attestation` refuses to output on-chain ar
 Run `./assay attestation -raw` for the undetermined REPO scan:
 
 ```sh
-ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -raw REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR
+ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -raw REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR  # expect: exit 5
 ```
 
 Captured output:
@@ -506,7 +506,7 @@ assay: attest: scan is undetermined, so there is nothing to attest: reputation c
 Run `./assay attestation -preimage` for the undetermined REPO scan:
 
 ```sh
-ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -preimage REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR
+ASSAY_STELLAREXPERT_URL=http://127.0.0.1:1 ./assay attestation -preimage REPO-GA2BVQLGAG6UJDPHHTJDQAPBUYJV7D6IWIISGJI2LMQXTOKMHO36EAZR  # expect: exit 5
 ```
 
 Captured output:
@@ -531,3 +531,36 @@ Once you have isolated the cause:
    - If the bug causes Assay to report a severity *lower* than the issuer's flags justify, or fails to fail closed, **do not open a public issue**. Follow [SECURITY.md](../SECURITY.md) and report it privately.
 4. **If the verdict is undetermined (`undetermined: true`)**:
    - The scan is partial because an external source failed to answer. Do not attempt to attest it on-chain (the CLI refuses to derive arguments for it). Check `undetermined_checks` and the attributed error claims in `evidence` to identify the failing source. Verify network connectivity to the service and re-scan once the dependency is restored. Never treat an undetermined report with `severity: clear` as safe or verified.
+
+---
+
+## Debugging Testnet Verdicts
+
+Scanning a Stellar testnet asset (`--network testnet` or Horizon testnet URL) commonly produces `undetermined`, `skipped`, or `not_applicable` entries that look surprising if you are used to pubnet reports. Inspect the top-level `sources` array and `undetermined_checks` in the JSON output (`./assay scan --network testnet --format json <CODE>-<ISSUER>`) to isolate which of these testnet-specific causes applies:
+
+### 1. Issuer has no `home_domain` (blocklist and SEP-1 skipped)
+
+Testnet issuers created for development rarely set `home_domain` on their account. Because the malicious-domain blocklist is keyed on the issuer's domain and SEP-1 fetches `https://<home_domain>/.well-known/stellar.toml`, neither lookup can run without one.
+
+- **Where to look in `sources`**: Check the SEP-1 (`stellar.toml`) and blocklist source entries for `status: "skipped"` with a `detail` explaining that the issuer advertises no `home_domain` (e.g. `"the issuer advertises no home_domain to key the lookup on"`).
+- **How to confirm**: Query Horizon testnet directly (`curl -s https://horizon-testnet.stellar.org/accounts/<ISSUER> | jq '.home_domain'`). If `null`, set a `home_domain` on the testnet issuer account if you need to exercise domain-backed checks.
+
+### 2. Curated directory and pubnet reputation sources have no testnet rating
+
+StellarExpert's curated directory, malicious-domain blocklist, and asset rating feeds are pubnet-only. On testnet, Assay does not fabricate a clean reputation score or treat the missing feed as a network outage; instead it explicitly marks those pubnet-only sources as not applicable.
+
+- **Where to look in `sources`**: Inspect the StellarExpert directory, blocklist, and asset entries for `status` and `detail` indicating that pubnet reputation sources are not applicable on testnet (`TestnetDirectoryNotApplicable`, `TestnetBlockedNotApplicable`, `TestnetExpertAssetNotApplicable`).
+- **What to expect**: Capability checks (such as `auth_clawback_enabled`, `auth_revocable`, `auth_required`, and issuer signers) still run against Horizon testnet, while reputation does not claim a pubnet directory listing.
+
+### 3. SAC admin Soroban RPC endpoint is not configured
+
+Assay derives the asset's Stellar Asset Contract (SAC) address locally using the testnet passphrase (`Test SDF Network ; September 2015`), so the `C…` contract address is always computed. However, verifying who currently holds the SAC admin role on-chain requires a Soroban RPC endpoint; without one, Assay refuses to assume the admin is still the classic issuer.
+
+- **Where to look in `sources`**: Check the SAC admin source entry for `status: "skipped"` and `detail` containing `"no Soroban RPC endpoint"` (distinct from a failed RPC call or a verified admin).
+- **How to fix**: Pass a testnet Soroban RPC URL when running the scan so Assay can read the live SAC admin entry on testnet.
+
+### 4. SEP-0042 asset list declared for a different network
+
+If you pass a pubnet SEP-0042 asset list URL while scanning on testnet, Assay refuses to apply pubnet evidence to a testnet verdict.
+
+- **Where to look in `sources`**: Look at the asset list entry's `detail` / error field for `"list network ... does not match scan network ...; not applicable"`, and pass a testnet-scoped SEP-0042 list instead.

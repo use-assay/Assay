@@ -3,9 +3,9 @@ package differential
 import (
 	"encoding/base64"
 	"fmt"
-	"strings"
 
 	"github.com/use-assay/assay/internal/horizon"
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // base64Decode is a small alias so the parser reads without importing
@@ -18,20 +18,6 @@ func base64Decode(s string) ([]byte, error) {
 	return b, nil
 }
 
-// strkeyAlphabet is the base32 alphabet Stellar strkeys use. It is local to
-// this package on purpose: implementing the 40-line decode here, and testing
-// it, is what keeps this derivation independent of the primary scan. Pulling
-// in the SDK's strkey package would add a third-party dependency to a security
-// control whose whole job is to not share code with the thing it checks, and
-// would trip the merge gate's dependency rule besides.
-const strkeyAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-
-// strKeyVersionEd25519 is the version byte of an ed25519 account strkey ('G').
-// 56 strkey characters are exactly 35 bytes (280 bits), so the first decoded
-// byte carries the version in its high five bits followed by three bits of the
-// key: 6<<3 == 0x30, as verified against live strkeys.
-const strKeyVersionEd25519 = 6 << 3 // 0x30
-
 // decodeStrKey decodes a G... account strkey to its 32-byte ed25519 public key.
 //
 // The checksum is verified rather than assumed: a malformed issuer identifier
@@ -39,75 +25,21 @@ const strKeyVersionEd25519 = 6 << 3 // 0x30
 // account, for the same reason horizon.Client.Account refuses a record that
 // echoes a different account_id.
 func decodeStrKey(s string) ([]byte, error) {
-	return decodeStrKeyVersion(s, strKeyVersionEd25519, "an ed25519 account")
+	return decodeStrKeyVersion(s, strkey.VersionAccountID, "an ed25519 account")
 }
 
 // decodeStrKeyVersion decodes any 56-character strkey whose version byte is
 // version to its 32-byte payload, with the same checks as decodeStrKey. kind
 // names the expected strkey in errors.
 func decodeStrKeyVersion(s string, version byte, kind string) ([]byte, error) {
-	if len(s) != 56 {
-		return nil, fmt.Errorf("%w: %q is %d characters, want 56", ErrBadAccountID, s, len(s))
+	if len(s) != strkey.AccountStrkeyLen {
+		return nil, fmt.Errorf("%w: %q is %d characters, want %d", ErrBadAccountID, s, len(s), strkey.AccountStrkeyLen)
 	}
-	// Bit-buffer decode: 56 chars x 5 bits = 280 bits = 35 bytes exactly. The
-	// accumulator must be a bit buffer, not an integer — 280 bits overflows any
-	// fixed-width integer, and a silently truncating decode would corrupt the
-	// key while still passing the length and alphabet checks.
-	raw := make([]byte, 0, 35)
-	var acc uint32
-	var bits uint8
-	for i := 0; i < len(s); i++ {
-		v := strings.IndexByte(strkeyAlphabet, s[i])
-		if v < 0 {
-			return nil, fmt.Errorf("%w: %q has a character outside the base32 alphabet", ErrBadAccountID, s)
-		}
-		acc = acc<<5 | uint32(v)
-		bits += 5
-		if bits >= 8 {
-			bits -= 8
-			raw = append(raw, byte(acc>>bits))
-		}
+	raw, err := strkey.Decode(version, s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q (%s): %w", ErrBadAccountID, s, kind, err)
 	}
-	if raw[0] != version {
-		return nil, fmt.Errorf("%w: %q is not %s strkey", ErrBadAccountID, s, kind)
-	}
-	if !strKeyChecksumOK(raw[:33], raw[33:]) {
-		return nil, fmt.Errorf("%w: %q fails its checksum", ErrBadAccountID, s)
-	}
-	return raw[1:33], nil
-}
-
-// strKeyChecksumOK reports whether the 2-byte checksum appended to a strkey
-// payload matches. The checksum is computed over the version byte and the
-// payload, so it is verified here before the key is trusted.
-func strKeyChecksumOK(payload, checksum []byte) bool {
-	want := strKeyChecksum(payload)
-	return want[0] == checksum[0] && want[1] == checksum[1]
-}
-
-// strKeyChecksum computes the CRC-16 checksum Stellar appends to strkeys:
-// the non-reflected CCITT polynomial 0x1021, initial value 0, no final
-// complement, appended little-endian.
-//
-// Neither the parameterisation nor the byte order is what the CRC-16 names in
-// most tables suggest (CRC-16/X.25 is reflected with init 0xffff and a final
-// XOR; CRC-16/XMODEM is usually shown big-endian), so this is verified against
-// three live strkeys rather than a table entry — the fixtures in xdr_test.go
-// pin it. Getting this wrong would not weaken security (it would reject every
-// real key), but a broken scanner is a broken scanner regardless of direction.
-func strKeyChecksum(data []byte) [2]byte {
-	crc := uint16(0)
-	for _, b := range data {
-		crc ^= uint16(b) << 8
-		for i := 0; i < 8; i++ {
-			if crc&0x8000 != 0 {
-				crc = (crc << 1) ^ 0x1021
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-	return [2]byte{byte(crc & 0xff), byte(crc >> 8)}
+	return raw, nil
 }
 
 // LedgerKeyForAccount builds the base64 LedgerKey that addresses accountID's

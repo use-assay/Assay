@@ -347,3 +347,27 @@ func encBase64Raw(dst, src []byte) int {
 	}
 	return di
 }
+
+// TestScValDiscriminantsMatchXDR pins the wire values used to decode live
+// Soroban RPC responses. SCV_MAP is 17 in the Stellar XDR; a shifted constant
+// made every Some(Safety) result fail as "expected MAP or VOID, got type 17"
+// (#701), so the constants are tested against the specification directly.
+func TestScValDiscriminantsMatchXDR(t *testing.T) {
+	for name, tc := range map[string]struct{ got, want uint32 }{
+		"BOOL":    {scvBool, 0},
+		"VOID":    {scvVoid, 1},
+		"U32":     {scvU32, 3},
+		"I32":     {scvI32, 4},
+		"U64":     {scvU64, 5},
+		"I64":     {scvI64, 6},
+		"BYTES":   {scvBytes, 13},
+		"SYMBOL":  {scvSymbol, 15},
+		"VEC":     {scvVec, 16},
+		"MAP":     {scvMap, 17},
+		"ADDRESS": {scvAddress, 18},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s discriminant = %d, want %d", name, tc.got, tc.want)
+		}
+	}
+}

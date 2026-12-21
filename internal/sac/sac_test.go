@@ -3,6 +3,8 @@ package sac
 import (
 	"errors"
 	"testing"
+
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 const testnet = "Test SDF Network ; September 2015"
@@ -127,7 +129,7 @@ func TestContractIDBytesRoundTrips(t *testing.T) {
 		if len(id) != 32 {
 			t.Fatalf("%s: got %d bytes, want 32", v.want, len(id))
 		}
-		if got := encodeStrkey(strkeyVersionContract, id); got != v.want {
+		if got := strkey.Encode(strkey.VersionContract, id); got != v.want {
 			t.Fatalf("round trip: got %s, want %s", got, v.want)
 		}
 	}

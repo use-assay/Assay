@@ -138,6 +138,21 @@ func TestNewDeclaresPubnet(t *testing.T) {
 	}
 }
 
+// An unrecognized ASSAY_HORIZON_URL must not silently default to pubnet:
+// NewWithOptions leaves Network empty so Subject refuses until the caller
+// declares which ledger the host serves (#742).
+func TestNewWithCustomHorizonDoesNotDefaultToPubnet(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "https://horizon.internal.example")
+	sc := scan.NewWithOptions(scan.DefaultOptions())
+	if sc.Network != "" {
+		t.Fatalf("sc.Network = %q, want empty for an unrecognized Horizon host", sc.Network)
+	}
+	_, err := sc.Subject(context.Background(), mustParse(t, "USDC-"+scanIssuer))
+	if !errors.Is(err, horizon.ErrUnknownNetwork) {
+		t.Fatalf("Subject error = %v, want ErrUnknownNetwork", err)
+	}
+}
+
 func TestPrivateNetworkScan(t *testing.T) {
 	fs := newFakeSources(t)
 	hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

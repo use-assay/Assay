@@ -184,7 +184,7 @@ func registeredFlagsForCommands(t *testing.T) map[string]map[string]bool {
 		case "history":
 			_ = runHistory([]string{"-h"}, commandDeps{})
 		case "verify":
-			_ = runVerify([]string{"-h"})
+			_ = runVerify([]string{"-h"}, commandDeps{stderr: io.Discard})
 		case "serve":
 			_ = runServe([]string{"-h"}, logger)
 		}

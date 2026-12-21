@@ -26,7 +26,6 @@ import (
 	"github.com/use-assay/assay/internal/attester"
 	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
-	"github.com/use-assay/assay/internal/scan"
 )
 
 // perAssetTimeout bounds one live scan, as `assay scan` does.
@@ -47,11 +46,8 @@ type deps struct {
 
 func main() {
 	d := deps{
-		stdout: os.Stdout,
-		stderr: os.Stderr,
-		liveScan: func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
-			return scan.New().Scan(ctx, a)
-		},
+		stdout:  os.Stdout,
+		stderr:  os.Stderr,
 		horizon: func(baseURL string) attester.HorizonReader { return horizon.New(baseURL) },
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -116,6 +112,13 @@ func runDryRun(ctx context.Context, cfg *attester.Config, d deps) int {
 	scanFn := d.liveScan
 	if cfg.FixturesDir != "" {
 		scanFn = attester.FixtureScan(cfg)
+	} else if scanFn == nil {
+		sc, err := cfg.LiveScanner()
+		if err != nil {
+			_, _ = fmt.Fprintln(d.stderr, "assay-attester:", err)
+			return attester.ExitOperational
+		}
+		scanFn = sc.Scan
 	}
 	bounded := func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
 		ctx, cancel := context.WithTimeout(ctx, perAssetTimeout)

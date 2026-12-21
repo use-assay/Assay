@@ -168,6 +168,30 @@ downloaded from a fork, or that the release predates provenance being published
 Record that as a limitation of your verification rather than treating the
 checksum as equivalent.
 
+### 0d. Optional: check the SBOM
+
+Releases from the one that introduced it ([#782](https://github.com/use-assay/Assay/issues/782))
+on also publish `assay.cdx.json`, a CycloneDX software bill of materials of the
+`assay` binary. It is generated from the build information the Go toolchain
+embeds in the binary, so it lists what was actually linked: every module with
+its `go.sum` hash, and the Go toolchain as the `stdlib` component. It has its
+own checksum file, `assay.cdx.json.sha256` (so `assay.sha256` above still
+names only the binary), and is a subject of the same provenance attestation.
+Download both, check them the same way, then compare the SBOM with the binary
+you hold:
+
+```sh
+gh release download "$TAG" --repo "$REPO" --dir . \
+  --pattern assay.cdx.json --pattern assay.cdx.json.sha256
+sha256sum -c assay.cdx.json.sha256
+gh attestation verify assay.cdx.json --repo "$REPO"
+
+jq -r '.components[] | "\(.name) \(.version)"' assay.cdx.json
+go version -m assay   # the same toolchain and modules
+```
+
+`make sbom` prints the same document for a local build.
+
 ### What this does and does not establish
 
 It establishes that the binary is byte-identical to one built by this

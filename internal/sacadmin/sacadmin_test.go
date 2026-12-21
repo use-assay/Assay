@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // The two payloads below were read live from Soroban RPC testnet on 2026-11-23
@@ -153,7 +155,7 @@ func TestStrkeyRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode %s: %v", sac, err)
 		}
-		if got := encodeStrKey(strKeyVersionContract, raw); got != sac {
+		if got := encodeStrKey(strkey.VersionContract, raw); got != sac {
 			t.Errorf("round trip = %q, want %q", got, sac)
 		}
 	}

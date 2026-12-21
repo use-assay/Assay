@@ -407,7 +407,7 @@
     {
       "fixture": "testnet-no-home-domain",
       "asset": "ZZZ-GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
-      "label": "degraded",
+      "label": "legitimate",
       "base_severity": "clear",
       "severity": "clear",
       "escalated": false,

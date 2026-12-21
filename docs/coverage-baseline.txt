@@ -1,0 +1,37 @@
+# Go coverage floor per package, in percent of statements (#779).
+# CI fails when a package drops more than 0.5 points below its line, and
+# when it rises more than that without this file being updated.
+# Regenerate with `make coverage-baseline` and commit the result; see
+# CONTRIBUTING.md ("Coverage").
+github.com/use-assay/assay/cmd/assay	84.6
+github.com/use-assay/assay/cmd/assay-attester	61.2
+github.com/use-assay/assay/cmd/attestfixture	64.5
+github.com/use-assay/assay/cmd/eval	59.1
+github.com/use-assay/assay/cmd/refreshfixture	72.6
+github.com/use-assay/assay/cmd/sbom	68.8
+github.com/use-assay/assay/internal/api	85.6
+github.com/use-assay/assay/internal/assetlist	92.3
+github.com/use-assay/assay/internal/attest	94.6
+github.com/use-assay/assay/internal/attester	81.5
+github.com/use-assay/assay/internal/bundle	73.7
+github.com/use-assay/assay/internal/cache	85.6
+github.com/use-assay/assay/internal/clockskew	69.0
+github.com/use-assay/assay/internal/differential	86.6
+github.com/use-assay/assay/internal/eval	78.8
+github.com/use-assay/assay/internal/fixtures	76.2
+github.com/use-assay/assay/internal/history	83.8
+github.com/use-assay/assay/internal/horizon	69.9
+github.com/use-assay/assay/internal/mechanics	94.0
+github.com/use-assay/assay/internal/registry	86.8
+github.com/use-assay/assay/internal/replay	87.1
+github.com/use-assay/assay/internal/sac	95.6
+github.com/use-assay/assay/internal/sacadmin	57.9
+github.com/use-assay/assay/internal/sbom	93.6
+github.com/use-assay/assay/internal/scan	87.9
+github.com/use-assay/assay/internal/sep1	92.0
+github.com/use-assay/assay/internal/stellarexpert	81.1
+github.com/use-assay/assay/internal/strkey	93.2
+github.com/use-assay/assay/internal/temporal	91.2
+github.com/use-assay/assay/internal/version	73.9
+github.com/use-assay/assay/scripts/directorychurn	77.0
+github.com/use-assay/assay/scripts/secretscan	52.6

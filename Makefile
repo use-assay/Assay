@@ -22,7 +22,8 @@ STELLAR_CLI_VERSION := 27.1.0
 .PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
 	offline-test e2e-standalone \
 	contract-test contract-lint contract-build wasm-size \
-	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate \
+	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate test-merge-gate \
+	coverage-baseline test-coverage-floor sbom \
 	test-attest-run fuzz check-stellar refresh-fixture eval eval-record eval-compare types
 
 help: ## List every target with a one-line description
@@ -118,13 +119,30 @@ e2e-standalone: ## Run the scanner and contracts against a local quickstart netw
 	./scripts/e2e-standalone.sh
 
 # cover prints the same per-package table CI puts in the job summary
-# (scripts/coverage-report.sh), lowest coverage first. It reports; it does not
-# gate. The test exit status is preserved so a failing test still fails.
+# (scripts/coverage-report.sh), lowest coverage first. It reports; the floor
+# CI enforces is checked by coverage-baseline below. The test exit status is
+# preserved so a failing test still fails.
 cover: ## Print the per-package coverage table, lowest first
 	@go test -covermode=atomic -coverprofile=coverage.out $(PKG) > coverage.log 2>&1; \
 	rc=$$?; cat coverage.log; echo; \
 	./scripts/coverage-report.sh coverage.log coverage.out; \
 	exit $$rc
+
+# coverage-baseline runs the tests exactly as CI's Go job does and records
+# per-package coverage in docs/coverage-baseline.txt, the floor CI holds every
+# PR to (#779). Run it when a PR raises coverage (CI asks for it) or when a
+# drop is deliberate, and commit the file.
+coverage-baseline: ## Record per-package coverage as the CI floor (docs/coverage-baseline.txt)
+	go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out $(PKG) > coverage.log 2>&1 || { cat coverage.log; exit 1; }
+	./scripts/check-coverage.sh --write coverage.log docs/coverage-baseline.txt
+
+test-coverage-floor: ## Test the coverage floor check against fixture logs
+	bash ./scripts/test-check-coverage.sh
+
+# sbom prints the CycloneDX SBOM the release workflow attaches, for a local
+# build of the scanner (#782).
+sbom: build ## Print the CycloneDX SBOM of a local ./assay build
+	go run ./cmd/sbom ./$(BINARY)
 
 # Runs each fuzz target for FUZZTIME. CI runs a short 30s per target; this
 # target is for longer manual passes: make fuzz FUZZTIME=10m
@@ -247,8 +265,11 @@ verify-gate: ## Run the merge gate over BASE..HEAD locally
 	@test -n "$(BASE)" || { echo 'usage: make verify-gate BASE=<sha-or-ref> HEAD=<sha-or-ref>'; exit 2; }
 	./scripts/merge-gate.sh "$(BASE)" "$(HEAD)"
 
-test-gate: ## Test the merge-gate script against fixture commit ranges
+test-gate: ## Test the merge-gate script and the automerge bot offline
 	bash ./scripts/test-merge-gate.sh
+	GITHUB_REPOSITORY=use-assay/Assay node .github/scripts/automerge.test.js
+
+test-merge-gate: test-gate ## Same as test-gate
 
 # Records the labelled corpus's classification, per subject and per check.
 # Commit the result when the classifier's output is intended to change; it is

@@ -251,6 +251,27 @@ Status codes:
 - `502 Bad Gateway`: the scan failed on an underlying network or upstream
   error; the message names the failing source.
 
+### `POST /api/v1/scan/batch`
+
+Scans up to 50 assets in one request, with at most 4 concurrent item scans.
+The request body is:
+
+```json
+{"assets":["USDC-GA5Z...", "EURC-GA5Z..."]}
+```
+
+The response contains one `results` entry per requested asset, in request
+order. A successful entry carries `report`; a failed entry carries `error`
+with a stable `code` and a human-readable message. One item failure does not
+fail the batch. Invalid JSON, a missing/empty `assets` array, or more than 50
+assets is a `400` with code `invalid_param` or `missing_param`.
+
+When `Server.ScanLimiter` is configured, each item consumes one token. A
+rate-limited item is returned as an independent `error` with code
+`rate_limited`; the other items still complete. The batch endpoint is
+otherwise subject to the same 30-second request deadline as a single scan,
+and the item scans share the server's cache.
+
 #### Checking one holder's exposure: `holder=`
 
 `GET /api/v1/scan?asset=CODE-ISSUER&holder=G...` (or `M...`, or `C...`)
@@ -460,7 +481,10 @@ Status codes:
 
 Lists the trustlines an account holds and answers, per asset, with the asset's
 issuer-level severity and its holder-trustline finding — the per-wallet form
-of `?holder=` on the scan endpoint. **There is no aggregate or portfolio
+of `?holder=` on the scan endpoint. Exposure follows the server's configured
+network (`-network` / `ASSAY_NETWORK`, such as `testnet` or `pubnet`), reading
+the account's trustlines from that network's Horizon endpoint and scanning each
+held asset on the same network. **There is no aggregate or portfolio
 score:** every asset carries its own severity and its own undetermined flag,
 and an undetermined asset says nothing about any other asset on the page.
 

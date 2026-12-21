@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/use-assay/assay/internal/attest"
+	horizonpkg "github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/scan"
 )
@@ -140,7 +141,7 @@ func TestScanRecordThenReplayIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseAsset: %v", err)
 	}
-	d := commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}
+	d := declareNetwork(commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}, horizonpkg.PublicNet)
 	dir := t.TempDir()
 
 	// 1. Record a live scan.
@@ -211,7 +212,7 @@ func TestRecordingManifestAndLoudReplayMiss(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseAsset: %v", err)
 	}
-	d := commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}
+	d := declareNetwork(commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}, horizonpkg.PublicNet)
 	dir := t.TempDir()
 
 	scanFn, finish, _, err := scanFuncForRecording(nil, scan.DefaultOptions(), d, dir, "")
@@ -253,7 +254,7 @@ func TestScanRecordAndReplayFlagsAreMutuallyExclusive(t *testing.T) {
 }
 
 func TestScanReplayMissingRecordingFailsBeforeAnyFetch(t *testing.T) {
-	d := commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}
+	d := declareNetwork(commandDeps{stdout: io.Discard, stderr: io.Discard, scanner: newScanner}, horizonpkg.PublicNet)
 	err := runWith([]string{"scan", "-replay", t.TempDir(), "USDC-" + rrIssuer}, d)
 	if err == nil || !strings.Contains(err.Error(), "replay: read manifest") {
 		t.Fatalf("error = %v, want the manifest refusal", err)

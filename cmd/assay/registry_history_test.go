@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -12,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/use-assay/assay/internal/sac"
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 // The RPC here is a local httptest server replaying getHealth/getEvents
@@ -20,10 +19,7 @@ import (
 // u32, u64, contract address), so the test needs no network.
 
 func testContractStrkey(fill byte) string {
-	payload := append([]byte{2 << 3}, bytes.Repeat([]byte{fill}, 32)...)
-	var sum [2]byte
-	binary.LittleEndian.PutUint16(sum[:], sac.CRC16(payload))
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(append(payload, sum[:]...))
+	return strkey.Encode(strkey.VersionContract, bytes.Repeat([]byte{fill}, 32))
 }
 
 func xSymbol(s string) []byte {

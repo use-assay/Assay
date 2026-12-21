@@ -39,8 +39,16 @@ jobs:
       - name: build
         run: go build ./...
 
+      # The merge-gate script and the automerge bot's offline scenarios
+      # (.github/scripts/automerge.test.js), including the rule that holds
+      # workflow and script changes for a maintainer (#798).
       - name: test merge gate
         run: make test-gate
+
+      # The coverage floor below fails PRs, so its comparison is tested
+      # offline against fixture logs first.
+      - name: test coverage floor
+        run: make test-coverage-floor
 
       # The scheduled-failure notification path is shell that runs on GitHub
       # runners, so its logic is exercised here against a stubbed gh rather
@@ -74,9 +82,9 @@ jobs:
       - name: test
         run: go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out ./... 2>&1 | tee go-test.log
 
-      # Per-package coverage, in the log and in the job summary. It reports and
-      # does not gate: there is no threshold (#130). It also sends nothing to a
-      # third-party service. The report is computed here from `go test` output,
+      # Per-package coverage, in the log and in the job summary. This step
+      # reports; the floor step after it gates (#779). Neither sends anything
+      # to a third-party service. The report is computed here from `go test` output,
       # and the profile is kept as a GitHub artifact. Runs after a test failure
       # too, since partial numbers are still information — but not when the
       # test step never ran (an earlier vet or build failure), where there is
@@ -95,6 +103,15 @@ jobs:
             echo
             printf '%s\n' "$report"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The coverage floor (#779): no package may drop more than 0.5 points
+      # below docs/coverage-baseline.txt, and a rise must be recorded there in
+      # the same PR (`make coverage-baseline`). It runs only when the tests
+      # passed: a failing run's numbers are partial, and the test step has
+      # already failed the job.
+      - name: coverage floor
+        if: ${{ success() }}
+        run: ./scripts/check-coverage.sh go-test.log docs/coverage-baseline.txt
 
       - name: upload coverage profile
         if: ${{ !cancelled() }}

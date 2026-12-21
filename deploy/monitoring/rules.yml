@@ -1,0 +1,83 @@
+# Prometheus alert rules for `assay serve` (#789).
+#
+# Scrape /metrics in Prometheus text format: either set
+#   params: { format: [prometheus] }
+# on the scrape job, or send `Accept: text/plain; version=0.0.4`.
+# The series used here are the ones internal/api/metrics.go emits; the
+# readiness alert also needs a blackbox_exporter probe of /readyz (see
+# README.md in this directory). Each alert's runbook_url names its step.
+#
+# Check: promtool check rules deploy/monitoring/rules.yml
+groups:
+  - name: assay-serve
+    rules:
+      - alert: AssayTargetDown
+        expr: up{job="assay"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "assay serve {{ $labels.instance }} is not being scraped"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assaytargetdown"
+
+      - alert: AssayNotReady
+        expr: probe_success{job="assay-readyz"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "/readyz on {{ $labels.instance }} has failed for 5 minutes"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assaynotready"
+
+      - alert: AssayUpstreamFailureRate
+        expr: |
+          sum by (instance) (rate(assay_scan_outcomes_total{class="upstream_failure"}[15m]))
+            / clamp_min(sum by (instance) (rate(assay_scan_outcomes_total[15m])), 1e-9)
+            > 0.2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of scans on {{ $labels.instance }} failed upstream"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assayupstreamfailurerate"
+
+      - alert: AssayUndeterminedRate
+        expr: |
+          sum by (instance) (rate(assay_scan_outcomes_total{class="undetermined"}[30m]))
+            / clamp_min(sum by (instance) (rate(assay_scan_outcomes_total[30m])), 1e-9)
+            > 0.5
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of scans on {{ $labels.instance }} are undetermined"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assayundeterminedrate"
+
+      - alert: AssaySourceFailing
+        expr: sum by (instance, source) (increase(assay_source_failures_total[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "source {{ $labels.source }} keeps failing on {{ $labels.instance }}"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assaysourcefailing"
+
+      - alert: AssaySchedulerStale
+        # Three default -observe-interval periods (6h each). -1 means the
+        # scheduler has not run yet and never matches.
+        expr: assay_scheduler_last_success_age_seconds > 64800
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "no successful scheduled observation on {{ $labels.instance }} for {{ $value | humanizeDuration }}"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assayschedulerstale"
+
+      - alert: AssaySchedulerFailures
+        expr: increase(assay_scheduler_failures_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "scheduled observation scans failed on {{ $labels.instance }} in the last hour"
+          runbook_url: "https://github.com/use-assay/Assay/blob/main/deploy/monitoring/README.md#assayschedulerfailures"

@@ -1,0 +1,73 @@
+name: Dev container
+
+# The dev container installs Go, the Rust channel and the stellar CLI from the
+# repo's own pins (issue #606). Nothing else builds it, so a pin bumped without
+# it would first break for a new contributor. This job builds the image and runs
+# the doctor, the Go tests and the contract tests inside it.
+#
+# What fails here when a version moves without the container:
+#
+#   go.mod floor above the image's Go          the image build
+#   stellar CLI in the Makefile but not in     make check-stellar-cli-version
+#   CONTRIBUTING.md, which the image reads
+#   any other tool that differs from its pin   make doctor
+#
+# CONTRIBUTING.md is in the path filter because it holds the stellar CLI pin
+# that both the Dockerfile and scripts/doctor.sh read.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".devcontainer/**"
+      - ".dockerignore"
+      - ".github/workflows/devcontainer.yml"
+      - "assay-contracts/rust-toolchain.toml"
+      - "CONTRIBUTING.md"
+      - "go.mod"
+      - "Makefile"
+      - "scripts/doctor.sh"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  devcontainer:
+    name: Build and test in the dev container
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Mounted at /workspace, as devcontainer.json does: the image marks that
+      # path as a safe git directory.
+      RUN_IN_CONTAINER: docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace assay-dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The context is the repo root, not .devcontainer: the Dockerfile copies
+      # the pin files from there. The pins are inputs of the layers that use
+      # them, so a cached layer cannot outlive a bump.
+      - name: build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          tags: assay-dev
+          load: true
+          cache-from: type=gha,scope=devcontainer
+          cache-to: type=gha,scope=devcontainer
+
+      - name: make doctor
+        run: $RUN_IN_CONTAINER make doctor
+
+      - name: Makefile and image agree on the stellar CLI
+        run: $RUN_IN_CONTAINER make check-stellar-cli-version
+
+      - name: go test
+        run: $RUN_IN_CONTAINER go test ./...
+
+      - name: make contract-test
+        run: $RUN_IN_CONTAINER make contract-test

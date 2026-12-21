@@ -42,10 +42,14 @@ func deps(rep *mechanics.Report, scanErr error) (commandDeps, *bytes.Buffer, *by
 	out := &bytes.Buffer{}
 	errOut := &bytes.Buffer{}
 	serveArgs := &[]string{}
+	scanFn := func(context.Context, mechanics.Asset) (*mechanics.Report, error) {
+		return rep, scanErr
+	}
 	return commandDeps{
 		stdout: out,
 		stderr: errOut,
-		scan: func(context.Context, mechanics.Asset) (*mechanics.Report, error) {
+		scan:   scanFn,
+		scanWithHolder: func(context.Context, mechanics.Asset, string) (*mechanics.Report, error) {
 			return rep, scanErr
 		},
 		scanner: newScanner,

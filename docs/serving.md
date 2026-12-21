@@ -268,8 +268,10 @@ before consumer gates start refusing it ([api.md](api.md#get-readyz)).
 `scan_outcomes` (per class: `complete`, `undetermined`, `not_found`,
 `upstream_failure`) and `source_failures` (per upstream that did not answer).
 They are monotonic and reset on restart; derive rates from consecutive scrapes.
-It is not the Prometheus text format, so a Prometheus scrape needs a JSON
-exporter in front.
+The same endpoint serves Prometheus text format, with scheduler age gauges
+added, for `?format=prometheus` or `Accept: text/plain; version=0.0.4`.
+Ready-made alert rules, a Grafana dashboard and a runbook are in
+[deploy/monitoring/](../deploy/monitoring/README.md).
 
 Worth alerting on: a rising share of `undetermined` or `upstream_failure`, and
 any single `source_failures` entry climbing — that is the same signal
@@ -403,3 +405,18 @@ outbound HTTPS, which the unit allows.
 - [caching.md](caching.md) and [asset-lists.md](asset-lists.md) — the scan-side
   flags `serve` shares with `scan`.
 - [source-outage.md](source-outage.md) — what to do when an upstream fails.
+
+### Kubernetes example
+
+[deploy/k8s/](../deploy/k8s/) provides example Kubernetes manifests for running `assay serve` as a non-root `65532:65532` container with a read-only root filesystem, a `PersistentVolumeClaim` mounted at `/data` for observation history, `/healthz` liveness and `/readyz` readiness probes, and resource requests/limits:
+
+- [deploy/k8s/pvc.yaml](../deploy/k8s/pvc.yaml) — `assay-history` PVC (`ReadWriteOnce`, `1Gi`)
+- [deploy/k8s/deployment.yaml](../deploy/k8s/deployment.yaml) — single-replica `Deployment` (`strategy: Recreate`) with probes and security context
+- [deploy/k8s/service.yaml](../deploy/k8s/service.yaml) — `ClusterIP` `Service` exposing port `80` -> `8080`
+
+Validate and apply with:
+
+```sh
+kubectl apply --dry-run=client -f deploy/k8s/
+kubectl apply -f deploy/k8s/
+```

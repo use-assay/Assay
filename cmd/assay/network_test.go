@@ -17,12 +17,17 @@ func TestSelectNetwork(t *testing.T) {
 		wantURL            string
 		wantDeclare        horizon.Network
 		wantErr            bool
+		wantErrContains    string
 	}{
 		{name: "nothing chosen", wantURL: ""},
+		{name: "sdf pubnet without flag", url: horizon.DefaultURL, wantURL: horizon.DefaultURL},
+		{name: "sdf testnet without flag", url: horizon.DefaultTestnetURL, wantURL: horizon.DefaultTestnetURL},
 		{name: "testnet picks its Horizon", network: "testnet", wantURL: horizon.DefaultTestnetURL},
 		{name: "pubnet picks its Horizon", network: "pubnet", wantURL: horizon.DefaultURL},
 		{name: "matching URL", network: "testnet", url: horizon.DefaultTestnetURL, wantURL: horizon.DefaultTestnetURL},
-		{name: "unknown host is declared", network: "testnet", url: mirror, wantURL: mirror, wantDeclare: horizon.TestNet},
+		{name: "unknown host requires -network", url: mirror, wantErr: true, wantErrContains: "-network"},
+		{name: "unknown host declared testnet", network: "testnet", url: mirror, wantURL: mirror, wantDeclare: horizon.TestNet},
+		{name: "unknown host declared pubnet", network: "pubnet", url: mirror, wantURL: mirror, wantDeclare: horizon.PublicNet},
 		{name: "contradiction", network: "testnet", url: horizon.DefaultURL, wantErr: true},
 		{name: "private", network: "Local Test", url: mirror, wantURL: mirror, wantDeclare: "Local Test"},
 		{name: "unknown host needs declaration", url: mirror, wantErr: true},
@@ -34,6 +39,9 @@ func TestSelectNetwork(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
+			if tc.wantErrContains != "" && !strings.Contains(err.Error(), tc.wantErrContains) {
+				t.Errorf("err = %q, want it to mention %q", err.Error(), tc.wantErrContains)
+			}
 			if url != tc.wantURL || declare != tc.wantDeclare {
 				t.Errorf("got (%q, %q), want (%q, %q)", url, declare, tc.wantURL, tc.wantDeclare)
 			}
@@ -41,14 +49,14 @@ func TestSelectNetwork(t *testing.T) {
 	}
 }
 
-// A testnet Horizon URL alone must be enough: a declared pubnet would fail
-// every scan on the network cross-check.
+// A known SDF Horizon URL binds its own network; an unrecognized host leaves
+// Network empty so Subject refuses rather than guessing pubnet.
 func TestScannerNetworkFollowsHorizonURL(t *testing.T) {
 	for url, want := range map[string]horizon.Network{
 		"":                            horizon.PublicNet,
 		horizon.DefaultURL:            horizon.PublicNet,
 		horizon.DefaultTestnetURL:     horizon.TestNet,
-		"https://horizon.example.org": horizon.PublicNet,
+		"https://horizon.example.org": "",
 	} {
 		t.Setenv("ASSAY_HORIZON_URL", url)
 		if got := scan.New().Network; got != want {

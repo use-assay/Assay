@@ -136,6 +136,32 @@ jobs:
             echo "govulncheck (\`-mode=binary\`): clean on \`dist/assay\` (toolchain \`${toolchain:-<unknown>}\`)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # A CycloneDX SBOM of the release binary (#782), read from the build
+      # info the Go toolchain embedded in it, so it lists exactly the modules
+      # and toolchain linked into the published bytes. It gets its own checksum
+      # file, so assay.sha256 keeps naming only the binary and the documented
+      # `sha256sum -c assay.sha256` still works on a download of just those
+      # two files; the provenance attestation below names it as a subject
+      # alongside the binary.
+      - name: generate the SBOM
+        run: |
+          set -euo pipefail
+          go run ./cmd/sbom dist/assay > dist/assay.cdx.json
+          (cd dist && sha256sum assay.cdx.json > assay.cdx.json.sha256)
+          toolchain="$(go version -m dist/assay | awk 'NR == 1 { print $2 }')"
+          # The two facts #782 asks the SBOM to show; a release whose SBOM
+          # lacks either is describing something other than this binary.
+          jq -e '.components[] | select(.name == "github.com/BurntSushi/toml" and (.version | length) > 0)' dist/assay.cdx.json >/dev/null \
+            || { echo "::error::SBOM does not list github.com/BurntSushi/toml"; exit 1; }
+          jq -e --arg v "${toolchain#go}" '.components[] | select(.name == "stdlib" and .version == $v)' dist/assay.cdx.json >/dev/null \
+            || { echo "::error::SBOM does not record the binary's toolchain ${toolchain}"; exit 1; }
+          {
+            echo
+            echo "SBOM (\`assay.cdx.json\`, CycloneDX $(jq -r .specVersion dist/assay.cdx.json)):"
+            echo
+            jq -r '.components[] | "- `\(.name)` \(.version)"' dist/assay.cdx.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: checksum and notes
         run: |
           tag="${GITHUB_REF_NAME}"
@@ -144,14 +170,15 @@ jobs:
           # artifact someone remembered to name stops covering artifacts the
           # day the release grows, and it fails open — the missing entry simply
           # is not verified. assay.sha256 and notes.md are excluded because they
-          # are the checksum file itself and the release body.
+          # are the checksum file itself and the release body; the SBOM has its
+          # own assay.cdx.json.sha256 (see the SBOM step).
           #
           # -printf '%P' drops the leading ./ so the recorded name is `assay`,
           # which is the release asset's name; a subject recorded as `./assay`
           # would not match what a verifier's downloaded file is called.
           (
             cd dist
-            find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'notes.md' -printf '%P\0' \
+            find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'notes.md' ! -name '*.cdx.json' -printf '%P\0' \
               | LC_ALL=C sort -z \
               | xargs -0 -r sha256sum > assay.sha256
           )
@@ -191,6 +218,22 @@ jobs:
             echo "gh attestation verify assay --repo ${GITHUB_REPOSITORY}"
             echo '```'
             echo
+            echo "## Software bill of materials"
+            echo
+            echo "\`assay.cdx.json\` is a CycloneDX SBOM of the \`assay\` binary, read from the"
+            echo "build information the Go toolchain embedded in it: every linked module"
+            echo "with its \`go.sum\` hash, and the Go toolchain as the \`stdlib\` component."
+            echo "Its checksum is \`assay.cdx.json.sha256\`, and it is attested by the same workflow run:"
+            echo
+            echo '```sh'
+            echo "sha256sum -c assay.cdx.json.sha256"
+            echo "gh attestation verify assay.cdx.json --repo ${GITHUB_REPOSITORY}"
+            echo
+            echo "# the SBOM describes the binary you downloaded"
+            echo "jq -r '.components[] | \"\\(.name) \\(.version)\"' assay.cdx.json"
+            echo "go version -m assay"
+            echo '```'
+            echo
             echo "Check 2 is the one that binds the bytes to the tag. Check 1 compares"
             echo "two files published by the same release, so on its own it cannot"
             echo "distinguish a corrupted download from a tampered one; the attestation"
@@ -222,7 +265,11 @@ jobs:
           # above would produce an attestation vouching for bytes that were
           # never built. subject-path re-computes the digest from the file being
           # published, which is the claim a verifier is actually relying on.
-          subject-path: dist/assay
+          # The SBOM is a subject too, so a verifier can check it came from
+          # this run and not from whoever uploaded it.
+          subject-path: |
+            dist/assay
+            dist/assay.cdx.json
 
       # Publishing is the last step so every check above gates it: a release
       # that goes up with a wrong or unstamped binary cannot be un-shipped.
@@ -234,7 +281,7 @@ jobs:
             echo "::error::release ${GITHUB_REF_NAME} already exists; delete it deliberately rather than re-running"
             exit 1
           fi
-          gh release create "${GITHUB_REF_NAME}" dist/assay dist/assay.sha256 \
+          gh release create "${GITHUB_REF_NAME}" dist/assay dist/assay.sha256 dist/assay.cdx.json dist/assay.cdx.json.sha256 \
             --repo "${GITHUB_REPOSITORY}" \
             --title "assay ${GITHUB_REF_NAME}" \
             --notes-file dist/notes.md \

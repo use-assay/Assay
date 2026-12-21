@@ -17,13 +17,13 @@ type scVal struct {
 const (
 	scvBool    uint32 = 0  // SCV_BOOL
 	scvVoid    uint32 = 1  // SCV_VOID
-	scvU32     uint32 = 5  // SCV_U32
-	scvI32     uint32 = 6  // SCV_I32
-	scvU64     uint32 = 7  // SCV_U64
-	scvI64     uint32 = 8  // SCV_I64
-	scvSymbol  uint32 = 14 // SCV_SYMBOL
+	scvU32     uint32 = 3  // SCV_U32
+	scvI32     uint32 = 4  // SCV_I32
+	scvU64     uint32 = 5  // SCV_U64
+	scvI64     uint32 = 6  // SCV_I64
+	scvSymbol  uint32 = 15 // SCV_SYMBOL
 	scvAddress uint32 = 18 // SCV_ADDRESS
-	scvMap     uint32 = 20 // SCV_MAP
+	scvMap     uint32 = 17 // SCV_MAP
 	scvVec     uint32 = 16 // SCV_VEC
 	scvBytes   uint32 = 13 // SCV_BYTES
 )
@@ -219,7 +219,7 @@ func parseMapSafety(data []byte) (*Safety, error) {
 			}
 			sLen := readU32(data, off)
 			off += 4
-			if len(data) < off+int(sLen) {
+			if uint64(sLen) > uint64(len(data)-off) {
 				return nil, fmt.Errorf("%w: symbol data truncated", ErrDecode)
 			}
 			keyName = string(data[off : off+int(sLen)])
@@ -227,6 +227,9 @@ func parseMapSafety(data []byte) (*Safety, error) {
 			// Pad to 4-byte boundary
 			for off%4 != 0 {
 				off++
+			}
+			if off > len(data) {
+				return nil, fmt.Errorf("%w: symbol padding truncated", ErrDecode)
 			}
 		} else {
 			return nil, fmt.Errorf("%w: expected symbol key, got type %d", ErrDecode, keyType)
@@ -267,13 +270,16 @@ func parseMapSafety(data []byte) (*Safety, error) {
 			}
 			bLen := readU32(data, off)
 			off += 4
-			if len(data) < off+int(bLen) {
+			if uint64(bLen) > uint64(len(data)-off) {
 				return nil, fmt.Errorf("%w: evidence_hash truncated", ErrDecode)
 			}
 			s.EvidenceHash = hex.EncodeToString(data[off : off+int(bLen)])
 			off += int(bLen)
 			for off%4 != 0 {
 				off++
+			}
+			if off > len(data) {
+				return nil, fmt.Errorf("%w: evidence_hash padding truncated", ErrDecode)
 			}
 		case "attested_at":
 			if valType != scvU64 {
@@ -284,13 +290,25 @@ func parseMapSafety(data []byte) (*Safety, error) {
 			}
 			s.AttestedAt = readU64(data, off)
 			off += 8
+		case "preimage_version":
+			if valType != scvU32 {
+				return nil, fmt.Errorf("%w: preimage_version not u32", ErrDecode)
+			}
+			if len(data) < off+4 {
+				return nil, fmt.Errorf("%w: preimage_version value truncated", ErrDecode)
+			}
+			s.PreimageVersion = readU32(data, off)
+			off += 4
 		default:
-			// Skip unknown keys — forward compatibility.
-			off, err := skipScVal(data, off-4)
+			// Skip unknown keys for forward compatibility. The value type
+			// discriminant was already consumed, so rewind to it. Assign to
+			// the outer off: declaring a new one here would leave the cursor
+			// parked on the value and break the next key.
+			next, err := skipScVal(data, off-4)
 			if err != nil {
 				return nil, err
 			}
-			_ = off
+			off = next
 		}
 	}
 
@@ -331,27 +349,41 @@ func skipScVal(data []byte, off int) (int, error) {
 	typ := readU32(data, off)
 	off += 4
 	switch typ {
-	case scvBool:
-		return off + 4, nil
 	case scvVoid:
 		return off, nil
-	case scvU32, scvI32:
-		return off + 4, nil
+	case scvBool, scvU32, scvI32:
+		return skipFixed(data, off, 4)
 	case scvU64, scvI64:
-		return off + 8, nil
+		return skipFixed(data, off, 8)
 	case scvSymbol, scvBytes:
 		if len(data) < off+4 {
 			return off, fmt.Errorf("%w: skip: length missing", ErrDecode)
 		}
 		sLen := readU32(data, off)
-		off += 4 + int(sLen)
+		off += 4
+		if uint64(sLen) > uint64(len(data)-off) {
+			return off, fmt.Errorf("%w: skip: value truncated", ErrDecode)
+		}
+		off += int(sLen)
 		for off%4 != 0 {
 			off++
+		}
+		if off > len(data) {
+			return off, fmt.Errorf("%w: skip: padding truncated", ErrDecode)
 		}
 		return off, nil
 	default:
 		return off, fmt.Errorf("%w: skip: unsupported type %d", ErrDecode, typ)
 	}
+}
+
+// skipFixed advances past n bytes of fixed-width payload, failing if the
+// buffer ends first.
+func skipFixed(data []byte, off, n int) (int, error) {
+	if len(data) < off+n {
+		return off, fmt.Errorf("%w: skip: value truncated", ErrDecode)
+	}
+	return off + n, nil
 }
 
 // appendU32 appends a big-endian uint32 to buf.

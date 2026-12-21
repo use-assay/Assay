@@ -1,0 +1,71 @@
+name: Benchmarks
+
+# Compare hot-path benchmarks of the PR head against its base, using benchstat
+# on ten samples each. A statistically significant regression (p<0.05) above
+# 20% in time or allocations per operation fails the job (#628).
+# benchstat is installed as a pinned tool; it is not a go.mod dependency.
+on:
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "internal/mechanics/testdata/**"
+      - "scripts/bench_regression.py"
+      - ".github/workflows/benchmarks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmarks:
+    name: Benchstat regression check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: head/go.mod
+          cache: true
+          cache-dependency-path: |
+            head/go.sum
+            base/go.sum
+
+      - name: install benchstat (pinned)
+        run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+
+      - name: run benchmarks on base
+        run: |
+          set -eu
+          cd base
+          go test ./... -run '^$' -bench . -benchmem -count=10 | tee ../bench-base.txt
+
+      - name: run benchmarks on head
+        run: |
+          set -eu
+          cd head
+          go test ./... -run '^$' -bench . -benchmem -count=10 | tee ../bench-head.txt
+
+      - name: compare with benchstat (fail on >20% regression)
+        run: |
+          set -euo pipefail
+          PATH="$(go env GOPATH)/bin:$PATH" python3 head/scripts/bench_regression.py \
+            bench-base.txt bench-head.txt --threshold 20 | tee benchstat.txt
+          {
+            echo "### Benchmarks (base vs head)"
+            echo
+            echo '```'
+            cat benchstat.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
