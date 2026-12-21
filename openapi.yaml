@@ -8,6 +8,20 @@ info:
     reference for the same endpoints, and docs/api-versioning.md states what
     the route version and `schema_version` promise.
 paths:
+  /api/v1/meta:
+    get:
+      summary: Report and route version metadata
+      description: >-
+        Tells a client which report schema and route version this server
+        speaks. The embedded UI calls this before rendering and refuses to
+        render a report whose schema_version it does not know.
+      responses:
+        '200':
+          description: The versions this server implements.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Meta'
   /api/v1/scan:
     get:
       summary: Scan an asset
@@ -17,16 +31,29 @@ paths:
           required: true
           schema:
             type: string
-          description: Asset code and issuer (e.g. USDC-GA5Z...)
+          description: >-
+            Asset code and issuer (e.g. USDC-GA5Z...) or a Stellar Asset
+            Contract address (C...). A contract address is resolved through
+            Stellar RPC: its name() must return CODE:ISSUER and re-deriving
+            that asset's SAC address must reproduce the input, otherwise the
+            request is a 400 invalid_asset.
         - name: holder
           in: query
           required: false
           schema:
             type: string
-            pattern: '^G[A-Z2-7]{55}$'
+            pattern: '^([GC][A-Z2-7]{55}|M[A-Z2-7]{68})$'
           example: GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H
           description: >-
-            Optional holder account ID (G..., 56 characters). Answers "am I
+            Optional holder: a G... account (56 characters), an M... muxed
+            account (69 characters), or a C... contract (56 characters). A
+            muxed address is resolved to its base G... account for the
+            trustline lookup, and the evidence records the original address,
+            its multiplexing id, and the account that was read. A contract
+            holds no trustline: its balance entry in the Stellar Asset Contract
+            of the asset is read over Stellar RPC (getLedgerEntries), and the
+            finding reports the authorized and clawback fields of that entry,
+            with soroban-rpc/sac-balance as the evidence source. Answers "am I
             exposed?" for that account: the scan reads the holder's trustline
             and adds a "trustline" finding with the trustline's
             is_clawback_enabled and is_authorized flags, adding the
@@ -35,10 +62,47 @@ paths:
             not hold the asset, or whose trustline cannot be read, makes the
             report undetermined. An invalid value is a 400 before any fetch; an
             empty value is the same as omitting it. See docs/api.md.
+        - name: max_age_secs
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 2147483648
+          example: 0
+          description: >-
+            Optional upper bound, in seconds, on how old a reused StellarExpert
+            reputation answer (the curated directory and the domain blocklist)
+            may be. A cached answer fetched this long ago or longer is not
+            reused: the source is asked again. `0` means "do not reuse" and
+            forces a fresh fetch of both. It can only tighten the server's own
+            cache lifetime, never extend it, and omitting it keeps the server
+            default. Ledger (Horizon) reads are never cached and are
+            unaffected. `max_age` is accepted as an alias; if both are sent,
+            `max_age_secs` wins. A value that is not a non-negative integer is
+            a 400 (`invalid_param`). See docs/api.md and docs/caching.md.
       responses:
         '200':
           description: Successful scan report. May indicate degraded state via header.
           headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: ["no-store"]
+              description: >-
+                Dynamic answers are never stored: a verdict is a claim about
+                one instant, and an intermediary must not serve it later as if
+                it were current.
+            X-Assay-Oldest-Evidence-Age:
+              schema:
+                type: integer
+                minimum: 0
+              description: >-
+                Age in whole seconds of the oldest evidence timestamp that
+                contributed to the report, falling back to scanned_at when the
+                report carries no evidence timestamps. This is data age, not
+                the RFC 9111 Age of a cached response.
             X-Assay-Undetermined:
               schema:
                 type: string
@@ -51,25 +115,54 @@ paths:
         '400':
           description: >-
             Invalid request parameters (including a holder that is not a G...
-            account ID), or an asset identifier naming the
+            account, an M... muxed account or a C... contract, or a max_age_secs that is
+            not a non-negative integer), an asset identifier naming the
             network's native asset (native/XLM), which has no issuer and no
-            authorization flags and is therefore never scanned or attested.
+            authorization flags and is therefore never scanned or attested,
+            or a contract address that is not a SAC for the asset it names.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Asset not found on the ledger.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '502':
           description: Upstream scan failure.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/scan/batch:
+    post:
+      summary: Scan a batch of assets
+      description: >-
+        Accepts up to 50 assets and scans at most 4 at once. Results stay in
+        request order. Every item is answered independently: a failed asset
+        returns an error in its result without failing the batch. Each item
+        consumes one token from the configured scan rate limiter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchRequest'
+      responses:
+        '200':
+          description: One report or error for every requested asset.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+        '400':
+          description: Invalid JSON, missing assets, or more than 50 assets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
   /api/v1/history:
     get:
       summary: Read an asset's recorded observations and derived transitions
@@ -117,10 +210,40 @@ paths:
                 $ref: '#/components/schemas/History'
         '400':
           description: Missing or invalid asset, or the network's native asset.
+  /api/v1/attestation:
+    get:
+      summary: Derive the attestation arguments and preimage for an asset
+      description: >-
+        Scans the asset and derives the exact arguments of an on-chain attest()
+        call, including the preimage bytes that evidence_hash commits to. Returns
+        attestable: false with a reason when the scan cannot be attested (undetermined,
+        unevaluated, stale, or partial check set).
+      parameters:
+        - name: asset
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Asset code and issuer (e.g. USDC-GA5Z...)
+      responses:
+        '200':
+          description: Attestation arguments, or a refusal reason when not attestable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attestation'
+        '400':
+          description: Missing or invalid asset parameter.
+        '404':
+          description: Asset not found on the ledger.
+        '502':
+          description: Upstream scan failure.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
   /api/v1/events:
     get:
       summary: Server-sent events stream for capability, severity, and accountability transitions
@@ -143,6 +266,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '429':
           description: Too many concurrent SSE connections. Retry-After header gives seconds to wait.
           content:
@@ -169,7 +294,10 @@ paths:
           required: true
           schema:
             type: string
-          description: Holder's account address (G...)
+          description: >-
+            Holder's account address: a G... account, or an M... muxed account
+            that resolves to one. A muxed account's trustlines are read from
+            its base G... account, and the evidence records the resolution.
         - name: limit
           in: query
           required: false
@@ -201,11 +329,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Account not found on the ledger.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '429':
           description: Rate limited. Retry-After header gives seconds to wait.
           content:
@@ -222,6 +348,13 @@ paths:
     get:
       summary: Scan outcome and per-source failure counters
       description: Counters accumulated since process start.
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [prometheus]
+          description: Request format (e.g. prometheus for Prometheus text exposition format).
       responses:
         '200':
           description: A snapshot of the counters.
@@ -229,6 +362,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Metrics'
+            text/plain; version=0.0.4:
+              schema:
+                type: string
   /healthz:
     get:
       summary: Liveness check
@@ -271,7 +407,107 @@ paths:
               schema:
                 type: string
 components:
+  responses:
+    NotFound:
+      description: >-
+        The requested API path or resource does not exist. Unknown /api/ paths
+        carry this shape, so a client decodes a 404 the same way as any other
+        API error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MethodNotAllowed:
+      description: >-
+        The path exists but does not accept this HTTP method. The Allow header
+        names the methods it does accept.
+      headers:
+        Allow:
+          description: The methods the path accepts.
+          schema:
+            type: string
+          example: GET
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
+    Attestation:
+      type: object
+      description: >-
+        The body of GET /api/v1/attestation. When attestable is true, the caller
+        has the exact arguments of an on-chain attest() call. When false, reason
+        and error_kind explain what prevents attestation.
+      required: [attestable, severity, severity_name, flags, mechanics, evidence_hash, scanned_at]
+      properties:
+        attestable:
+          type: boolean
+        severity:
+          type: integer
+          description: Numeric severity (0=clear, 1=low, 2=medium, 3=high, 4=critical).
+        severity_name:
+          type: string
+        flags:
+          type: integer
+          description: The raw mechanic bitset.
+        mechanics:
+          type: array
+          items:
+            type: string
+        checks:
+          type: array
+          items:
+            type: string
+          description: Check IDs the scan ran; absent for pre-v2 reports.
+        network:
+          type: string
+          description: Full Stellar network passphrase; absent for pre-v3 reports.
+        evidence_hash:
+          type: string
+          description: Hex-encoded SHA-256 over the canonical preimage bytes.
+        scanned_at:
+          type: string
+          format: date-time
+        preimage:
+          type: string
+          description: The canonical preimage bytes as a human-readable string; absent for pre-v1 reports.
+        reason:
+          type: string
+          description: Why attestation was refused; present when attestable is false.
+        error_kind:
+          type: string
+          enum: [undetermined, unevaluated, stale, inconsistent, partial_check_set, scan_failed]
+          description: Machine-readable refusal kind; present when attestable is false.
+    BatchRequest:
+      type: object
+      required: [assets]
+      properties:
+        assets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+          description: Asset identifiers in the order they should be returned.
+    BatchResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchResult'
+    BatchResult:
+      type: object
+      required: [asset]
+      properties:
+        asset:
+          type: string
+          description: The requested asset identifier.
+        report:
+          $ref: '#/components/schemas/Report'
+        error:
+          $ref: '#/components/schemas/Error'
     Error:
       type: object
       required: [error, code]
@@ -285,6 +521,8 @@ components:
             Stable machine-readable identifier for the error type.
             Consumers should branch on this field, not on the error message.
           enum:
+            - not_found
+            - method_not_allowed
             - missing_param
             - invalid_asset
             - invalid_holder
@@ -359,6 +597,77 @@ components:
         ledger_sequence:
           type: integer
           description: Alias for latest_ledger.
+    SourceOutcome:
+      type: object
+      description: >-
+        Per-source outcome summary for one data source consulted during a scan.
+        JSON-only, outside the evidence preimage.
+      required: [source, outcome]
+      properties:
+        source:
+          type: string
+          description: >-
+            Stable identifier matching the source names used in Evidence
+            (e.g. "horizon", "stellar.toml", "stellar.expert/directory").
+        url:
+          type: string
+          description: The endpoint that was consulted, when known.
+        outcome:
+          type: string
+          enum: [answered, not_listed, failed, skipped]
+          description: >-
+            answered: source returned data. not_listed: source answered but
+            had no entry for this asset. failed: fetch or parse error.
+            skipped: source was not consulted (e.g. no home_domain).
+        reason:
+          type: string
+          description: Explanation for a skipped or failed source, when available.
+        retrieved_at:
+          type: string
+          format: date-time
+          description: >-
+            When the source answered or when the attempt was made for a
+            failed fetch. Zero for skipped sources.
+    DistributionAccounts:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts across authorization states.
+        restricted is authorized_to_maintain_liabilities + unauthorized.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized, restricted]
+      properties:
+        authorized:
+          type: integer
+        authorized_to_maintain_liabilities:
+          type: integer
+        unauthorized:
+          type: integer
+        restricted:
+          type: integer
+    DistributionBalances:
+      type: object
+      description: >-
+        Horizon /assets balance totals across authorization states, rendered as
+        the exact decimal strings Horizon returns.
+      required: [authorized, authorized_to_maintain_liabilities, unauthorized]
+      properties:
+        authorized:
+          type: string
+        authorized_to_maintain_liabilities:
+          type: string
+        unauthorized:
+          type: string
+    Distribution:
+      type: object
+      description: >-
+        Horizon /assets trustline holder counts and balance totals across
+        authorization states (#766). JSON-only report metadata outside the
+        evidence preimage.
+      required: [accounts, balances]
+      properties:
+        accounts:
+          $ref: '#/components/schemas/DistributionAccounts'
+        balances:
+          $ref: '#/components/schemas/DistributionBalances'
     ClockSkew:
       type: object
       description: >-
@@ -401,6 +710,12 @@ components:
           description: >-
             True when this check could not reach a conclusion because a source
             it depends on was unreachable — not the same as finding nothing.
+        undetermined_source:
+          type: string
+          description: >-
+            The source (or comma-joined sources) that caused this finding to be
+            undetermined. Set explicitly by each check; never derived from
+            Reasoning text.
         undetermined_by_source:
           type: object
           additionalProperties:
@@ -494,6 +809,12 @@ components:
         allow_partial_check_set:
           type: boolean
           description: True when the engine was explicitly permitted to run with a partial check set.
+        scanner_version:
+          type: string
+          description: >-
+            The Assay build that produced this report: the release tag, or
+            "dev+<commit>" for a development build (#764). Report metadata
+            outside the evidence preimage, so it changes no evidence hash.
         scanner_bound:
           type: boolean
           description: True when the report binds attest.ScannerIdentity into its preimage.
@@ -509,6 +830,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Evidence'
+        distribution:
+          $ref: '#/components/schemas/Distribution'
+        sources:
+          type: array
+          description: >-
+            Per-source outcome summary: each data source consulted during the
+            scan, with its outcome (answered, not_listed, failed, skipped) and
+            retrieval time. JSON-only, outside the evidence preimage. Omitted
+            when no checks ran.
+          items:
+            $ref: '#/components/schemas/SourceOutcome'
         clock_skews:
           type: array
           description: Present only when an upstream Date header exceeds the local clock-skew threshold.
@@ -814,6 +1146,32 @@ components:
                   format: date-time
                 age_secs:
                   type: integer
+        scheduler:
+          type: object
+          description: >-
+            Informational scheduled-observation state; does not affect readiness
+            status. Configured by `assay serve -observe FILE`.
+          required: [status, interval_secs, last_start_age_secs, last_success_age_secs, failures]
+          properties:
+            status:
+              type: string
+              enum: [not_configured, never_succeeded, ok, failing, stale]
+            interval_secs:
+              type: integer
+            last_start:
+              type: string
+              format: date-time
+            last_success:
+              type: string
+              format: date-time
+            last_start_age_secs:
+              type: integer
+            last_success_age_secs:
+              type: integer
+            failures:
+              type: integer
+            last_error:
+              type: string
     UpstreamStatus:
       type: object
       required: [name, kind, reachable, probe_url]
@@ -829,6 +1187,24 @@ components:
           type: string
         probe_url:
           type: string
+    Meta:
+      type: object
+      description: The body of GET /api/v1/meta.
+      required: [schema_version, route_version]
+      properties:
+        schema_version:
+          type: integer
+          description: >-
+            The Report schema this server emits. A client must refuse to
+            render a report whose schema_version it does not implement.
+        route_version:
+          type: string
+          description: The /api/vN namespace this server implements.
+        scanner_version:
+          type: string
+          description: >-
+            The Assay build that produced reports on this server: the release
+            tag, or "dev+<commit>" for a development build (#764).
     Metrics:
       type: object
       description: >-
@@ -846,3 +1222,24 @@ components:
           additionalProperties:
             type: integer
           description: Count of scans per upstream source that failed to answer.
+        source_latency_bucket_counts:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: integer
+          description: >-
+            Counts, per source and per latency bucket, of how many fetches fell
+            within each fixed-duration bucket. Bucket edges (seconds):
+            0.1, 0.5, 1, 2, 5, 10, 30. A fetch lasting exactly
+            BucketEdges[i] seconds is counted in bucket i. Fetches longer
+            than the longest bucket edge are counted in the last bucket.
+        scheduler_last_start_age_seconds:
+          type: integer
+          description: Seconds since the last scheduled observation started; -1 if none.
+        scheduler_last_success_age_seconds:
+          type: integer
+          description: Seconds since the last successful scheduled observation; -1 if none.
+        scheduler_failures:
+          type: integer
+          description: Cumulative count of failed scheduled scans.

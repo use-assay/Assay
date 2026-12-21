@@ -48,13 +48,60 @@ func (e *FreshnessEvaluator) Evaluate(rep *Report) *Report {
 	return EvaluateFreshness(rep, now, window)
 }
 
+// FreshnessAnchor names the input a report's age is measured from: the oldest
+// fact the verdict rests on.
+type FreshnessAnchor struct {
+	// Input names the input: "scanned_at", or the Source of the evidence item
+	// whose retrieved_at is the oldest.
+	Input string
+	// At is the instant the age is measured from.
+	At time.Time
+}
+
+// OldestInput returns the input a report's age is measured from (issue #613).
+//
+// A verdict is only as fresh as its oldest input. A scan can serve a cached
+// third-party answer whose retrieved_at predates scanned_at by up to that
+// source's cache lifetime, so measuring from scanned_at alone would let a
+// claim inside a "fresh" report be older than the policy window allows.
+//
+// The anchor is the earliest of scanned_at and every evidence retrieved_at,
+// across report-level evidence and each finding's evidence. Evidence whose
+// fetch failed (Attempted) is skipped: its retrieved_at is an attempt time,
+// not the age of any fact, and a failed source already makes the report
+// undetermined. Zero retrieved_at values are skipped for the same reason.
+// On a tie, scanned_at wins, then the first evidence item in report order, so
+// the named input is deterministic.
+func OldestInput(rep *Report) FreshnessAnchor {
+	anchor := FreshnessAnchor{Input: "scanned_at", At: rep.ScannedAt.Time()}
+	consider := func(evs []Evidence) {
+		for _, ev := range evs {
+			if ev.Attempted || ev.RetrievedAt.IsZero() {
+				continue
+			}
+			t := ev.RetrievedAt.Time()
+			if anchor.At.IsZero() || t.Before(anchor.At) {
+				anchor = FreshnessAnchor{Input: ev.Source, At: t}
+			}
+		}
+	}
+	consider(rep.Evidence)
+	for _, f := range rep.Findings {
+		consider(f.Evidence)
+	}
+	return anchor
+}
+
 // EvaluateFreshness evaluates a report against reference time asOf and policy window.
 //
 // Rules:
 //   - An unknown/undetermined/unevaluated report cannot become stale:
 //     staleness applies only to verdicts that were complete when made.
 //   - If window <= 0, the freshness check is disabled.
-//   - If asOf.Sub(rep.ScannedAt) > window, the report is marked Stale = true and State = StateStale.
+//   - Age is measured from the report's oldest input (see OldestInput), not
+//     from ScannedAt alone: cached evidence can be older than the scan.
+//   - If that age exceeds window, the report is marked Stale = true and
+//     State = StateStale, and StaleReason names the input that set the age.
 //   - If within the window, Stale = false and State = StateValid.
 func EvaluateFreshness(rep *Report, asOf time.Time, window time.Duration) *Report {
 	if rep == nil {
@@ -82,11 +129,13 @@ func EvaluateFreshness(rep *Report, asOf time.Time, window time.Duration) *Repor
 		return rep
 	}
 
-	age := asOf.Sub(rep.ScannedAt.Time())
+	anchor := OldestInput(rep)
+	age := asOf.Sub(anchor.At)
 	if age > window {
 		rep.Stale = true
 		rep.State = StateStale
-		rep.StaleReason = fmt.Sprintf("verdict age %s exceeds policy window %s", age.Round(time.Second), window)
+		rep.StaleReason = fmt.Sprintf("verdict age %s exceeds policy window %s (oldest input: %s at %s)",
+			age.Round(time.Second), window, anchor.Input, anchor.At.UTC().Format(TimeFormat))
 	} else {
 		rep.Stale = false
 		rep.State = StateValid

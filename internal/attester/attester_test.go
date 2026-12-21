@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/use-assay/assay/internal/attest"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 )
 
@@ -233,5 +234,84 @@ func TestParseOutputRejectsMalformedLines(t *testing.T) {
 		if _, err := ParseOutput(bad); err == nil {
 			t.Errorf("ParseOutput(%q) accepted malformed output", bad)
 		}
+	}
+}
+
+func TestConfigLiveScanner(t *testing.T) {
+	const asset = `[{"asset":"USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"}]`
+	const mirror = "https://horizon.example.org"
+
+	for _, tc := range []struct {
+		name        string
+		extra       string
+		wantURL     string
+		wantNetwork horizon.Network
+		wantErr     string
+	}{
+		{
+			name:        "defaults to pubnet",
+			wantURL:     horizon.DefaultURL,
+			wantNetwork: horizon.PublicNet,
+		},
+		{
+			name:        "scan_network testnet picks testnet Horizon",
+			extra:       `"scan_network":"testnet",`,
+			wantURL:     horizon.DefaultTestnetURL,
+			wantNetwork: horizon.TestNet,
+		},
+		{
+			name:        "horizon_url testnet infers testnet",
+			extra:       `"horizon_url":"` + horizon.DefaultTestnetURL + `",`,
+			wantURL:     horizon.DefaultTestnetURL,
+			wantNetwork: horizon.TestNet,
+		},
+		{
+			name:        "custom horizon_url with explicit scan_network testnet",
+			extra:       `"scan_network":"testnet","horizon_url":"` + mirror + `",`,
+			wantURL:     mirror,
+			wantNetwork: horizon.TestNet,
+		},
+		{
+			name:    "contradicting testnet scan_network and pubnet horizon_url",
+			extra:   `"scan_network":"testnet","horizon_url":"` + horizon.DefaultURL + `",`,
+			wantErr: "contradicts",
+		},
+		{
+			name:    "contradicting pubnet scan_network and testnet horizon_url",
+			extra:   `"scan_network":"pubnet","horizon_url":"` + horizon.DefaultTestnetURL + `",`,
+			wantErr: "contradicts",
+		},
+		{
+			name:    "custom horizon_url without scan_network",
+			extra:   `"horizon_url":"` + mirror + `",`,
+			wantErr: "scan_network",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"network":"testnet","contract_id":"` + registry + `",` + tc.extra + `"assets":` + asset + `}`
+			cfg, err := ParseConfig([]byte(raw))
+			if tc.wantErr != "" {
+				if !errors.Is(err, ErrConfig) {
+					t.Fatalf("ParseConfig err = %v, want ErrConfig", err)
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("ParseConfig err = %q, want substring %q", err.Error(), tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseConfig: %v", err)
+			}
+			sc, err := cfg.LiveScanner()
+			if err != nil {
+				t.Fatalf("LiveScanner: %v", err)
+			}
+			if sc.Horizon.BaseURL != tc.wantURL {
+				t.Errorf("Horizon.BaseURL = %q, want %q", sc.Horizon.BaseURL, tc.wantURL)
+			}
+			if sc.Network != tc.wantNetwork {
+				t.Errorf("Network = %q, want %q", sc.Network, tc.wantNetwork)
+			}
+		})
 	}
 }

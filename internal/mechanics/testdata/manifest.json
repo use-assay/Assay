@@ -27,6 +27,36 @@
       "dataset_role": "issuer-published SEP-1 stellar.toml records"
     }
   ],
+  "regression_fixtures": [
+    {
+      "fixture": "doge-disagreeing-sources",
+      "purpose": "Exercise disagreement between reputation source records."
+    },
+    {
+      "fixture": "synthetic-flag-disagreement",
+      "purpose": "Exercise disagreement between Horizon asset and account issuer flags."
+    },
+    {
+      "fixture": "synthetic-reputation-outage",
+      "purpose": "Exercise a constructed StellarExpert reputation outage."
+    },
+    {
+      "fixture": "synthetic-impossible-asset-record",
+      "purpose": "Exercise CAP-0035 clawback without revocable on the asset copy."
+    },
+    {
+      "fixture": "synthetic-impossible-account-record",
+      "purpose": "Exercise CAP-0035 clawback without revocable on the account copy."
+    },
+    {
+      "fixture": "synthetic-sac-admin-moved",
+      "purpose": "Exercise a SAC admin that has moved off the issuer (#356): the capability finding must state it as evidence without changing severity."
+    },
+    {
+      "fixture": "synthetic-sac-admin-issuer",
+      "purpose": "The counterpart where the SAC admin is still the issuer (#356): the capability finding must add no claim and no evidence."
+    }
+  ],
   "subjects": [
     {
       "fixture": "aqua-clear-verified",
@@ -54,7 +84,9 @@
       "severity": "clear",
       "escalated": false,
       "accountability": "verified",
-      "mechanics": ["auth_immutable"],
+      "mechanics": [
+        "auth_immutable"
+      ],
       "capture_date": "2026-08-10",
       "source_urls": [
         "https://horizon.stellar.org/assets?asset_code=SHX&asset_issuer=GDSTRSHXHGJ7ZIVRBXEYE5Q74XUVCUSEKEBR7UCHEUUEK72N7I7KJ6JH",
@@ -90,7 +122,10 @@
       "severity": "high",
       "escalated": false,
       "accountability": "verified",
-      "mechanics": ["auth_revocable", "auth_clawback_enabled"],
+      "mechanics": [
+        "auth_revocable",
+        "auth_clawback_enabled"
+      ],
       "capture_date": "2026-09-27",
       "notes": "Confirmed-legitimate clawback control asset. Issuer verified independently via the zeam.money stellar.toml, which lists USDZ under [[CURRENCIES]] with matching issuer, and via the [DOCUMENTATION] block naming ZEAM LIMITED with FSCA (South Africa) licensing.",
       "source_urls": [
@@ -109,14 +144,18 @@
       "severity": "medium",
       "escalated": false,
       "accountability": "unverified",
-      "mechanics": ["auth_revocable", "domain_unverified"],
+      "mechanics": [
+        "auth_revocable",
+        "domain_unverified"
+      ],
       "capture_date": "2026-08-10",
       "source_urls": [
         "https://horizon.stellar.org/assets?asset_code=USDC&asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         "https://horizon.stellar.org/accounts/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         "https://circle.com/.well-known/stellar.toml",
         "https://api.stellar.expert/explorer/directory/blocked-domains/circle.com",
-        "https://api.stellar.expert/explorer/directory/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+        "https://api.stellar.expert/explorer/directory/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
       ]
     },
     {
@@ -127,7 +166,12 @@
       "severity": "critical",
       "escalated": true,
       "accountability": "unverified",
-      "mechanics": ["auth_revocable", "auth_clawback_enabled", "domain_unverified", "blocklisted"],
+      "mechanics": [
+        "auth_revocable",
+        "auth_clawback_enabled",
+        "domain_unverified",
+        "blocklisted"
+      ],
       "capture_date": "2026-08-10",
       "source_urls": [
         "https://horizon.stellar.org/assets?asset_code=BERKSHIRE&asset_issuer=GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ",
@@ -145,7 +189,10 @@
       "severity": "critical",
       "escalated": true,
       "accountability": "unverified",
-      "mechanics": ["domain_unverified", "blocklisted"],
+      "mechanics": [
+        "domain_unverified",
+        "blocklisted"
+      ],
       "capture_date": "2026-08-10",
       "source_urls": [
         "https://horizon.stellar.org/assets?asset_code=DOGE&asset_issuer=GA22IDJNHUMC3XKUCCBFNTQIJOUBWINC5GCXHLJ2V6KZ3OWAXCULNQ7P",
@@ -164,7 +211,9 @@
       "escalated": false,
       "undetermined": true,
       "accountability": "unverified",
-      "mechanics": ["domain_unverified"],
+      "mechanics": [
+        "domain_unverified"
+      ],
       "capture_date": "2026-08-10",
       "notes": "Same real asset as doge-noflags-scam, captured with the StellarExpert directory that carries its malicious tag unavailable. directory.err records the failure; the blocklist endpoint answered blocked=false, so the source that would have escalated is the one that failed. The honest verdict is undetermined, not clear (issue #23).",
       "source_urls": [
@@ -183,7 +232,9 @@
       "severity": "clear",
       "escalated": false,
       "accountability": "unknown",
-      "mechanics": ["domain_unverified"],
+      "mechanics": [
+        "domain_unverified"
+      ],
       "capture_date": "2026-09-28",
       "source_urls": [
         "https://horizon.stellar.org/assets?asset_code=VELO&asset_issuer=GDM4RQUQQUVSKQA7S6EM7XBZP3FCGH4Q7CL6TABQ7B2BEJ5ERARM2M5M",
@@ -199,7 +250,9 @@
       "severity": "clear",
       "escalated": false,
       "accountability": "unverified",
-      "mechanics": ["domain_unverified"],
+      "mechanics": [
+        "domain_unverified"
+      ],
       "capture_date": "2026-08-10",
       "notes": "Synthetic fixture exercising the cross-host redirect refusal rule (#380). The issuer advertises home_domain redirect.example, whose stellar.toml redirects to other.example, which is refused. Accountability is unverified and the report states the refused host.",
       "source_urls": [
@@ -218,7 +271,9 @@
       "severity": "low",
       "escalated": false,
       "accountability": "verified",
-      "mechanics": ["auth_required"],
+      "mechanics": [
+        "auth_required"
+      ],
       "capture_date": "2026-08-10",
       "notes": "Synthetic fixture exercising auth_required as a gating mechanism (#376). Derived from aqua-clear-verified with auth_required set to true in both asset and account records. The stellar.toml is unchanged, so domain verification still passes and accountability is verified.",
       "source_urls": [
@@ -237,7 +292,9 @@
       "severity": "clear",
       "escalated": false,
       "accountability": "unverified",
-      "mechanics": ["domain_unverified"],
+      "mechanics": [
+        "domain_unverified"
+      ],
       "capture_date": "2026-11-22",
       "notes": "Synthetic fixture proving the reciprocity rule refuses a code-only match (#379). The issuer's home_domain (impersonation.example) publishes a stellar.toml claiming AQUA under a different issuer. Claims() requires both code AND issuer, so accountability is unverified.",
       "source_urls": [
@@ -247,6 +304,123 @@
         "https://api.stellar.expert/explorer/directory/blocked-domains/impersonation.example",
         "https://api.stellar.expert/explorer/directory/GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA"
       ]
+    },
+    {
+      "fixture": "synthetic-merged-issuer",
+      "asset": "MRGE-GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "label": "undetermined",
+      "capture_date": "2026-11-23",
+      "notes": "Synthetic fixture for a merged issuer account: asset record exists but /accounts returns 404. The capability check is undetermined because the issuer account flags cannot be corroborated.",
+      "source_urls": [
+        "https://horizon.stellar.org/assets?asset_code=MRGE&asset_issuer=GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+        "https://horizon.stellar.org/accounts/GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+        "https://api.stellar.expert/explorer/directory/GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA"
+      ],
+      "base_severity": "clear",
+      "severity": "clear",
+      "escalated": false,
+      "accountability": "unknown",
+      "mechanics": []
+    },
+    {
+      "fixture": "zzz-signer-locked",
+      "asset": "ZZZXLM-GA2TD277OP77MSXVKN4JNJRJQBHXCQL5X3JJMPQ2CDZF462746FVWXZ4",
+      "label": "legitimate",
+      "base_severity": "clear",
+      "severity": "clear",
+      "escalated": false,
+      "accountability": "verified",
+      "mechanics": [],
+      "capture_date": "2026-11-23",
+      "notes": "Live signer-locked issuer (#359): master key weight 0, no other signer, thresholds 1/1/1, auth_immutable unset. The mutability finding must report locked-by-signers without setting the auth_immutable bit or moving severity.",
+      "source_urls": [
+        "https://horizon.stellar.org/assets?asset_code=ZZZXLM&asset_issuer=GA2TD277OP77MSXVKN4JNJRJQBHXCQL5X3JJMPQ2CDZF462746FVWXZ4",
+        "https://horizon.stellar.org/accounts/GA2TD277OP77MSXVKN4JNJRJQBHXCQL5X3JJMPQ2CDZF462746FVWXZ4",
+        "https://zzztokens.netlify.app/.well-known/stellar.toml",
+        "https://api.stellar.expert/explorer/directory/blocked-domains/zzztokens.netlify.app"
+      ]
+    },
+    {
+      "fixture": "usdc-signers-hold-power",
+      "asset": "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "label": "legitimate",
+      "base_severity": "medium",
+      "severity": "medium",
+      "escalated": false,
+      "accountability": "unverified",
+      "mechanics": [
+        "auth_revocable",
+        "domain_unverified"
+      ],
+      "capture_date": "2026-11-23",
+      "notes": "Counterpart to zzz-signer-locked (#359): master key weight 0 but four weight-1 signers and a medium threshold of 2, so the account can still authorize operations and is not locked by signers.",
+      "source_urls": [
+        "https://horizon.stellar.org/assets?asset_code=USDC&asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "https://horizon.stellar.org/accounts/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "https://circle.com/.well-known/stellar.toml",
+        "https://api.stellar.expert/explorer/directory/blocked-domains/circle.com",
+        "https://api.stellar.expert/explorer/directory/GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+      ]
+    },
+    {
+      "fixture": "testnet-usdc-circle",
+      "asset": "USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "label": "trap",
+      "base_severity": "medium",
+      "severity": "medium",
+      "escalated": false,
+      "accountability": "unverified",
+      "mechanics": [
+        "auth_revocable",
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "https://horizon-testnet.stellar.org/assets?asset_code=USDC&asset_issuer=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "https://centre.io/.well-known/stellar.toml"
+      ],
+      "network": "testnet"
+    },
+    {
+      "fixture": "testnet-komunitin-auth-required",
+      "asset": "ZZZ1-GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+      "label": "trap",
+      "base_severity": "high",
+      "severity": "high",
+      "escalated": false,
+      "accountability": "unverified",
+      "mechanics": [
+        "auth_required",
+        "auth_revocable",
+        "auth_clawback_enabled",
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG",
+        "https://horizon-testnet.stellar.org/assets?asset_code=ZZZ1&asset_issuer=GDSX2WUFUT7KCMTUNG3IUQWIUQSC4XNKQ5NTGEZRKLTMLCSJTCUVBEVG"
+      ],
+      "network": "testnet"
+    },
+    {
+      "fixture": "testnet-no-home-domain",
+      "asset": "ZZZ-GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+      "label": "legitimate",
+      "base_severity": "clear",
+      "severity": "clear",
+      "escalated": false,
+      "accountability": "unknown",
+      "mechanics": [
+        "domain_unverified"
+      ],
+      "capture_date": "2026-12-18",
+      "source_urls": [
+        "https://horizon-testnet.stellar.org/accounts/GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF",
+        "https://horizon-testnet.stellar.org/assets?asset_code=ZZZ&asset_issuer=GDVIRAE67YJ23MLZ324SWENX44Q5MYWEY2Z5K36OUEUAGNBWFDWCB2FF"
+      ],
+      "network": "testnet"
     }
   ]
 }

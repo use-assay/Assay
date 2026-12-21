@@ -35,6 +35,9 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		// unwrapped, so Report is the contract.
 		{"Report", reflect.TypeOf(mechanics.Report{})},
 		{"Asset", reflect.TypeOf(mechanics.Asset{})},
+		{"Distribution", reflect.TypeOf(mechanics.Distribution{})},
+		{"DistributionAccounts", reflect.TypeOf(mechanics.DistributionAccounts{})},
+		{"DistributionBalances", reflect.TypeOf(mechanics.DistributionBalances{})},
 		{"Evidence", reflect.TypeOf(mechanics.Evidence{})},
 		{"ClockSkew", reflect.TypeOf(clockskew.Observation{})},
 		{"Finding", reflect.TypeOf(mechanics.Finding{})},
@@ -42,14 +45,20 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		{"Observation", reflect.TypeOf(temporal.Observation{})},
 		{"Transition", reflect.TypeOf(temporal.Transition{})},
 		{"History", reflect.TypeOf(historyResponse{})},
+		// The batch request and one report-or-error result per asset.
+		{"BatchRequest", reflect.TypeOf(batchRequest{})},
+		{"BatchResponse", reflect.TypeOf(batchResponse{})},
+		{"BatchResult", reflect.TypeOf(batchResult{})},
 		// The exposure response and its per-asset entries.
 		{"Exposure", reflect.TypeOf(exposureResponse{})},
-		{"ExposureAsset", reflect.TypeOf(exposureAsset{})},
+		{"ExposureAsset", reflect.TypeOf(ExposureAsset{})},
 		// The readiness response, per upstream.
 		{"Readiness", reflect.TypeOf(Readiness{})},
 		{"UpstreamStatus", reflect.TypeOf(UpstreamStatus{})},
 		// The metrics counters.
 		{"Metrics", reflect.TypeOf(metricsBody{})},
+		// The version metadata the embedded UI checks before rendering.
+		{"Meta", reflect.TypeOf(Meta{})},
 	} {
 		t.Run(tc.schema, func(t *testing.T) {
 			documented := schemaProperties(t, doc, tc.schema)

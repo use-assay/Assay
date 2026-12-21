@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
 	"github.com/use-assay/assay/internal/version"
 )
@@ -60,17 +61,59 @@ type Record struct {
 	Subjects    []SubjectResult `json:"subjects"`
 }
 
-// Run classifies every subject in the corpus and records the output.
+// Scanners selects the engine for each network (#751). A testnet subject is
+// classified by Testnet; everything else by Pubnet. Either may be nil to fall
+// back to the other, so a caller with one engine can still run a mixed corpus.
+type Scanners struct {
+	Pubnet  *mechanics.Engine
+	Testnet *mechanics.Engine
+}
+
+// scannerFor returns the engine and the Subject network value for a label.
+func (sc Scanners) scannerFor(network string) (*mechanics.Engine, horizon.Network) {
+	if network == "testnet" {
+		if sc.Testnet != nil {
+			return sc.Testnet, horizon.TestNet
+		}
+		if sc.Pubnet != nil {
+			return sc.Pubnet, horizon.TestNet
+		}
+		return nil, horizon.TestNet
+	}
+	if sc.Pubnet != nil {
+		return sc.Pubnet, ""
+	}
+	return sc.Testnet, ""
+}
+
+// Run classifies every subject in the corpus and records the output, using
+// one engine for every network.
 func Run(engine *mechanics.Engine, fixturesDir string) (*Record, error) {
+	return RunScanners(Scanners{Pubnet: engine, Testnet: engine}, fixturesDir)
+}
+
+// RunScanners classifies every subject in the corpus, picking the scanner that
+// matches each subject's network (#751). A testnet subject's Subject carries
+// the testnet network so the checks and evidence URLs follow that chain;
+// pubnet subjects keep the previous empty-network behaviour so existing
+// recorded subjects are unchanged.
+func RunScanners(scanners Scanners, fixturesDir string) (*Record, error) {
 	labels, err := Corpus(fixturesDir)
 	if err != nil {
 		return nil, err
 	}
 	rec := &Record{Version: version.Current(), GeneratedAt: time.Now().UTC()}
 	for _, label := range labels {
+		engine, network := scanners.scannerFor(label.Network)
+		if engine == nil {
+			return nil, fmt.Errorf("run %s: no scanner configured for network %q", label.Dir, label.Network)
+		}
 		s, err := LoadSubject(fixturesDir, label.Dir)
 		if err != nil {
 			return nil, fmt.Errorf("load %s: %w", label.Dir, err)
+		}
+		if network != "" {
+			s.Network = network
 		}
 		rep, err := engine.Run(context.Background(), s)
 		if err != nil {

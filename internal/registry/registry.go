@@ -41,6 +41,9 @@ type Safety struct {
 	Flags        uint32 `json:"flags"`
 	EvidenceHash string `json:"evidence_hash"`
 	AttestedAt   uint64 `json:"attested_at"`
+	// PreimageVersion is zero for a four-field registry build that predates
+	// the field.
+	PreimageVersion uint32 `json:"preimage_version"`
 }
 
 // Sentinel errors.

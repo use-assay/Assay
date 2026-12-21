@@ -24,6 +24,21 @@ func (CapabilityCheck) Describe() string {
 		"the issuer is or whether they are likely to use the power."
 }
 
+// Inputs implements Check.
+func (CapabilityCheck) Inputs() []string {
+	return []string{
+		"Asset",
+		"HorizonURL",
+		"Issuer",
+		"IssuerFetchedAt",
+		"IssuerLedger",
+		"Network",
+		"Stat",
+		"StatFetchedAt",
+		"StatLedger",
+	}
+}
+
 // Run implements Check.
 //
 // Severity is the highest single capability present, not a sum. auth_revocable
@@ -50,35 +65,56 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		// it non-attestable at attest.FromReport.
 		f.Severity = Unevaluated
 		f.Undetermined = true
+		f.UndeterminedSource = "horizon"
 		f.Reasoning = "Asset not found on the ledger, so no issuer capability could be read: the capability axis is unevaluated, not clear."
 		return f, nil
 	}
 
-	// CAP-0035: auth_clawback_enabled requires auth_revocable. A record with
-	// clawback set and revocable unset cannot exist on the ledger, so either
-	// copy having that combination indicates a broken, lagging, or hostile source.
-	assetImpossible := s.Stat.Flags.AuthClawbackEnabled && !s.Stat.Flags.AuthRevocable
-	accountImpossible := s.Issuer != nil && s.Issuer.Flags.AuthClawbackEnabled && !s.Issuer.Flags.AuthRevocable
+	assetImpossible := impossibleClawback(s.Stat.Flags)
+	accountImpossible := s.Issuer != nil && impossibleClawback(s.Issuer.Flags)
 	if assetImpossible || accountImpossible {
-		source := "asset record"
-		if assetImpossible && accountImpossible {
-			source = "asset and account records"
-		} else if accountImpossible {
-			source = "account record"
-		}
-		assetURL := horizonAssetURL(s.Asset)
-		accountURL := horizonAccountURL(s.Asset.Issuer)
 		f.Severity = Unevaluated
 		f.Undetermined = true
-		f.Reasoning = fmt.Sprintf(
-			"Protocol-impossible issuer flag combination (CAP-0035): auth_clawback_enabled is set without auth_revocable on the %s (asset URL: %s, account URL: %s).",
-			source, assetURL, accountURL,
-		)
-		f.Evidence = append(f.Evidence,
-			Evidence{URL: assetURL},
-			Evidence{URL: accountURL},
-		)
+		f.Evidence = append(f.Evidence, Evidence{
+			Source:         "horizon",
+			URL:            s.horizonAssetURL(s.Asset),
+			Claim:          "issuer flags: " + flagSummary(s.Stat.Flags),
+			RetrievedAt:    NewCanonicalTime(s.StatFetchedAt),
+			LatestLedger:   s.statLedger(),
+			LedgerSequence: s.statLedger(),
+		})
+		if s.Issuer != nil {
+			f.Evidence = append(f.Evidence, Evidence{
+				Source:         "horizon/account",
+				URL:            s.horizonAccountURL(s.Asset.Issuer),
+				Claim:          "issuer account flags: " + flagSummary(s.Issuer.Flags),
+				RetrievedAt:    NewCanonicalTime(s.IssuerFetchedAt),
+				LatestLedger:   s.issuerLedger(),
+				LedgerSequence: s.issuerLedger(),
+			})
+		}
+
+		copies := make([]string, 0, 2)
+		if assetImpossible {
+			copies = append(copies, "the asset record has auth_clawback_enabled=true without auth_revocable")
+		}
+		if accountImpossible {
+			copies = append(copies, "the issuer account record has auth_clawback_enabled=true without auth_revocable")
+		}
+		f.Reasoning = "Impossible issuer flag combination: " + joinPowers(copies) +
+			". Under CAP-0035, auth_clawback_enabled requires auth_revocable. " +
+			"Each Horizon copy is cited below. This source fault makes issuer capability undetermined."
 		return f, nil
+	}
+
+	if s.IssuerMerged {
+		// The issuer account has been merged: /accounts returned 404. The asset
+		// record is still present so the last-known flags are available, but we
+		// cannot corroborate them with the account record. Mark undetermined so
+		// the report cannot be attested — a merged issuer's flags cannot be
+		// independently verified and the report must never read as clear when the
+		// second source is unavailable.
+		f.Undetermined = true
 	}
 
 	// Horizon publishes the issuer's authorization flags twice: on the asset
@@ -111,7 +147,7 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 	assetLedger := s.statLedger()
 	f.Evidence = append(f.Evidence, Evidence{
 		Source:         "horizon",
-		URL:            horizonAssetURL(s.Asset),
+		URL:            s.horizonAssetURL(s.Asset),
 		Claim:          "issuer flags: " + flagSummary(flags),
 		RetrievedAt:    NewCanonicalTime(s.StatFetchedAt),
 		LatestLedger:   assetLedger,
@@ -126,7 +162,7 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		acctLedger := s.issuerLedger()
 		f.Evidence = append(f.Evidence, Evidence{
 			Source:         "horizon/account",
-			URL:            horizonAccountURL(s.Asset.Issuer),
+			URL:            s.horizonAccountURL(s.Asset.Issuer),
 			Claim:          "issuer account flags: " + flagSummary(s.Issuer.Flags),
 			RetrievedAt:    NewCanonicalTime(s.IssuerFetchedAt),
 			LatestLedger:   acctLedger,
@@ -135,6 +171,13 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 	}
 
 	var b strings.Builder
+	if s.IssuerMerged {
+		b.WriteString("The issuer account has been merged: the /accounts endpoint " +
+			"returned not found. The last-known flags from the asset record are " +
+			"reported here but cannot be corroborated with the account record. " +
+			"This check is undetermined because the second copy of flags is " +
+			"unavailable. ")
+	}
 	if disagreement != "" {
 		b.WriteString(disagreement)
 		b.WriteString(" ")
@@ -153,9 +196,42 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 	// MutabilityCheck reports it as its own finding, so that a reader gets the
 	// durability of this verdict without this reasoning having to carry a
 	// conditional it cannot score.
+
+	// The SAC admin is reported here, as evidence, only when it has moved off
+	// the issuer (#356). Attaching a statement to every report would change the
+	// evidence_hash of every attestation whose SAC admin still is the issuer,
+	// which is the normal case — the same reason the second copy of the flags is
+	// cited only on disagreement. It is deliberately not a severity input: the
+	// issuer flags remain the capability axis (see docs/severity-model.md), and
+	// clawback through the SAC still requires auth_clawback_enabled. What the
+	// moved admin changes is who can exercise the power, not whether it exists.
+	if s.SACAdmin != "" && s.SACAdmin != s.Asset.Issuer {
+		_, _ = fmt.Fprintf(&b, " The asset's Stellar Asset Contract (%s) is "+
+			"administered by %s, not by the issuer %s. The SAC admin defaults to the "+
+			"issuer when the contract is first enabled and can be moved with set_admin "+
+			"(CAP-46-06), so the issuer flags above no longer describe who can mint, "+
+			"claw back or set_authorized through the SAC: the current admin can, subject "+
+			"to the classic asset's auth_clawback_enabled and auth_revocable flags. If "+
+			"the admin is a contract address, its own logic decides when those powers "+
+			"are used and this scanner cannot inspect it. This is evidence only; it "+
+			"does not change severity.", s.SACAddress, s.SACAdmin, s.Asset.Issuer)
+		f.Evidence = append(f.Evidence, Evidence{
+			Source:         "soroban-rpc/sac-admin",
+			URL:            s.SACAdminURL,
+			Claim:          "SAC admin: " + s.SACAdmin + " (issuer " + s.Asset.Issuer + ")",
+			RetrievedAt:    NewCanonicalTime(s.SACAdminFetchedAt),
+			LatestLedger:   s.SACAdminLedger,
+			LedgerSequence: s.SACAdminLedger,
+		})
+	}
+
 	f.Reasoning = b.String()
 
 	return f, nil
+}
+
+func impossibleClawback(flags horizon.Flags) bool {
+	return flags.AuthClawbackEnabled && !flags.AuthRevocable
 }
 
 // reconcileFlags resolves the two copies of the issuer's authorization flags

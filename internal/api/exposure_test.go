@@ -8,9 +8,12 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/use-assay/assay/internal/api"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/stellarexpert"
 )
 
@@ -30,9 +33,54 @@ const exposureIssuer = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN
 type exposureHorizonStub struct {
 	trustlines    []string // asset codes the holder's balances array contains
 	missingAssets map[string]bool
+	assetsDelay   time.Duration
 	// accountMissing answers every /accounts request with Horizon's 404, the
 	// shape for an account the ledger does not know.
 	accountMissing bool
+	// assetDelays delays the /assets answer for individual asset codes, so
+	// scans finish in a different order than they started.
+	assetDelays map[string]time.Duration
+	// blockAssets holds the /assets answer for these codes until the request
+	// is cancelled: the asset never finishes inside the page deadline.
+	blockAssets map[string]bool
+
+	mu          sync.Mutex
+	inFlight    int // /assets requests being answered right now
+	maxInFlight int // the most that were ever answered at once
+}
+
+// enterAssets records one /assets request starting and returns its release.
+func (h *exposureHorizonStub) enterAssets() func() {
+	h.mu.Lock()
+	h.inFlight++
+	if h.inFlight > h.maxInFlight {
+		h.maxInFlight = h.inFlight
+	}
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		h.inFlight--
+		h.mu.Unlock()
+	}
+}
+
+func (h *exposureHorizonStub) peakAssets() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.maxInFlight
+}
+
+// sleepCtx waits for d or for the request to be cancelled.
+func sleepCtx(r *http.Request, d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	select {
+	case <-time.After(d):
+		return true
+	case <-r.Context().Done():
+		return false
+	}
 }
 
 func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +91,15 @@ func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/assets"):
+		defer h.enterAssets()()
 		code := r.URL.Query().Get("asset_code")
+		if h.blockAssets[code] {
+			<-r.Context().Done()
+			return
+		}
+		if !sleepCtx(r, h.assetsDelay) || !sleepCtx(r, h.assetDelays[code]) {
+			return
+		}
 		issuer := r.URL.Query().Get("asset_issuer")
 		if h.missingAssets[code] {
 			// Horizon's real answer for an asset it has no record of:
@@ -74,9 +130,24 @@ func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 // exposure tests never touch the network. The expert stub and the toml
 // round-tripper are the ones outcome_test.go already defines for the package.
 func newExposureServer(t *testing.T, stub *exposureHorizonStub) http.Handler {
+	return newExposureServerWithTimeout(t, stub, 0)
+}
+
+func newExposureServerWithTimeout(t *testing.T, stub *exposureHorizonStub, timeout time.Duration) http.Handler {
+	return newExposureServerWith(t, stub, timeout, 0)
+}
+
+// newExposureServerWith also sets the page's scan concurrency; 0 keeps the
+// server default.
+func newExposureServerWith(t testing.TB, stub *exposureHorizonStub, timeout time.Duration, concurrency int) http.Handler {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.NewServer(log)
+	srv.ExposureTimeout = timeout
+	srv.ExposureConcurrency = concurrency
+	// Timing and ordering tests issue many requests from one client; the
+	// limiter is not what they measure.
+	srv.ExposureLimiter = api.NewRateLimiter(1000, 1000)
 
 	hSrv := httptest.NewServer(stub)
 	t.Cleanup(hSrv.Close)
@@ -318,6 +389,46 @@ func TestExposureSurfacesUndeterminedPerAsset(t *testing.T) {
 	}
 }
 
+// TestExposureDeadlineReturnsPartialPage exercises the page deadline with a
+// scaled timeout and a slow upstream. The in-flight asset is marked
+// undetermined, the remaining asset is left for next_cursor, and the HTTP
+// server still has enough write time to return that partial result.
+func TestExposureDeadlineReturnsPartialPage(t *testing.T) {
+	h := newExposureServerWithTimeout(t, &exposureHorizonStub{
+		trustlines:  []string{"TLAA", "TLBB"},
+		assetsDelay: 200 * time.Millisecond,
+	}, 40*time.Millisecond)
+
+	ts := httptest.NewUnstartedServer(h)
+	ts.Config.WriteTimeout = api.DefaultExposureTimeout + 30*time.Second
+	ts.Start()
+	t.Cleanup(ts.Close)
+
+	resp, err := ts.Client().Get(ts.URL + "/api/v1/exposure?account=" + exposureAccount)
+	if err != nil {
+		t.Fatalf("GET exposure: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close exposure response body: %v", err)
+		}
+	})
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read partial response: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	rec.Code = resp.StatusCode
+	rec.Body.Write(body)
+	page := decodeExposure(t, rec)
+	if page.Count != 1 || !page.Assets[0].Undetermined {
+		t.Fatalf("partial page = count %d, first undetermined %v; want one incomplete asset", page.Count, page.Assets[0].Undetermined)
+	}
+	if page.NextCursor == nil || *page.NextCursor != 1 {
+		t.Fatalf("next_cursor = %v, want 1", page.NextCursor)
+	}
+}
+
 // TestExposureAccountNotFound maps Horizon's 404 for an unknown account to
 // the endpoint's own 404, distinguishing "no such wallet" from an upstream
 // failure the caller should retry.
@@ -374,5 +485,69 @@ func TestExposureRateLimited(t *testing.T) {
 	rec = exposureRequest(h, q, "203.0.113.8:4000")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("other client: status = %d, want 200", rec.Code)
+	}
+}
+
+// TestExposureFollowsTestnetNetwork replays an exposure request against a
+// server configured for Stellar testnet and verifies that both /api/v1/exposure
+// and a follow-up holder scan operate on the declared testnet network offline.
+func TestExposureFollowsTestnetNetwork(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := api.NewServer(log)
+	srv.Scanner.Network = horizon.TestNet
+	srv.ExposureLimiter = api.NewRateLimiter(1000, 1000)
+
+	stub := &exposureHorizonStub{trustlines: []string{"TLAA", "TLBB"}}
+	hSrv := httptest.NewServer(stub)
+	t.Cleanup(hSrv.Close)
+	srv.Scanner.Horizon.BaseURL = hSrv.URL
+
+	eSrv := httptest.NewServer(&expertStub{})
+	t.Cleanup(eSrv.Close)
+	srv.Scanner.Expert = stellarexpert.NewWithOptions(eSrv.URL, stellarexpert.Options{})
+
+	srv.Scanner.Toml.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader("[[CURRENCIES]]\n")),
+			Request:    req,
+		}, nil
+	})}
+	h := srv.Handler()
+
+	rec := exposureRequest(h, "/api/v1/exposure?account="+exposureAccount, "")
+	page := decodeExposure(t, rec)
+	if page.Account != exposureAccount {
+		t.Fatalf("account = %q, want %q", page.Account, exposureAccount)
+	}
+	if page.Total != 2 || page.Count != 2 {
+		t.Fatalf("total/count = %d/%d, want 2/2", page.Total, page.Count)
+	}
+	for _, a := range page.Assets {
+		if a.Undetermined {
+			t.Errorf("%s: unexpectedly undetermined on testnet replay: %v", a.Asset.Code, a.UndeterminedChecks)
+		}
+		if len(a.Finding) == 0 {
+			t.Errorf("%s: expected holder trustline finding", a.Asset.Code)
+		}
+	}
+
+	// Confirm the shared scanner binds the same testnet network on a holder scan.
+	scanReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/scan?asset=TLAA-"+exposureIssuer+"&holder="+exposureAccount, nil)
+	scanRec := httptest.NewRecorder()
+	h.ServeHTTP(scanRec, scanReq)
+	if scanRec.Code != http.StatusOK {
+		t.Fatalf("holder scan status = %d, want 200; body %s", scanRec.Code, scanRec.Body.String())
+	}
+	var scanBody struct {
+		Network string `json:"network"`
+	}
+	if err := json.Unmarshal(scanRec.Body.Bytes(), &scanBody); err != nil {
+		t.Fatalf("decode scan body: %v", err)
+	}
+	if scanBody.Network != string(horizon.TestNet) {
+		t.Fatalf("scan network = %q, want %q", scanBody.Network, horizon.TestNet)
 	}
 }

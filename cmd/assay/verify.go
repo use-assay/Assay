@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -61,14 +60,12 @@ const (
 )
 
 // OnChainSafety mirrors the registry's get_safety return: the stored
-// attestation for one asset, now including the preimage version so a
-// verifier does not have to guess which encoding produced the hash.
+// attestation for one asset.
 type OnChainSafety struct {
-	Severity        uint32 `json:"severity"`
-	Flags           uint32 `json:"flags"`
-	EvidenceHash    string `json:"evidence_hash"`
-	AttestedAt      int64  `json:"attested_at"`
-	PreimageVersion uint32 `json:"preimage_version"`
+	Severity     uint32 `json:"severity"`
+	Flags        uint32 `json:"flags"`
+	EvidenceHash string `json:"evidence_hash"`
+	AttestedAt   int64  `json:"attested_at"`
 }
 
 // registryReader reads the on-chain attestation for one asset. It is an
@@ -134,7 +131,12 @@ func verifyAsset(ctx context.Context, asset mechanics.Asset, maxAge int64, now t
 	// mismatch does not prevent it from running and an independent failure does
 	// not become agreement. An empty URL means the caller did not opt in.
 	if differentialRPC != "" {
-		d := differentialResult(ctx, asset, subject, differentialRPC)
+		// autoRPC defers the URL choice until the scan's network is known, so
+		// the default RPC follows the scan network (#750).
+		if differentialRPC == autoRPC {
+			differentialRPC = differential.DefaultURLFor(report.Network)
+		}
+		d := differentialResult(ctx, asset, subject, differentialRPC, report.Network)
 		res.Differential = &d
 	}
 
@@ -282,7 +284,32 @@ func newRegistryReader(rpcURL, contract, network string) registryReader {
 // (SubjectProvider), so the comparison is against what the report believed,
 // not against one arbitrary copy. A Subject that never read flags yields an
 // inconclusive state, never zero flags.
-func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mechanics.Subject, rpcURL string) differential.Result {
+const autoRPC = "\x00auto"
+
+// differentialResult compares the scan's flag reading with a Soroban RPC
+// reading on the scan's declared network. Before any comparison it asks the
+// RPC which network it serves and refuses a mismatch, naming both networks
+// (#750); a network with no safe default endpoint asks the caller for an URL
+// rather than silently using testnet.
+func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mechanics.Subject, rpcURL string, network horizon.Network) differential.Result {
+	if rpcURL == "" {
+		return differential.Result{
+			Asset:  asset.Code,
+			Issuer: asset.Issuer,
+			State:  differential.StateInconclusiveBothSides,
+			Reason: fmt.Sprintf("no default Soroban RPC for network %q; pass -rpc URL", string(network)),
+		}
+	}
+	client := differential.New(rpcURL)
+	if err := client.VerifyNetwork(ctx, network); err != nil {
+		return differential.Result{
+			Asset:        asset.Code,
+			Issuer:       asset.Issuer,
+			State:        differential.StateInconclusiveBothSides,
+			SecondaryErr: err.Error(),
+			Reason:       err.Error(),
+		}
+	}
 	var statFlags, accountFlags *horizon.Flags
 	if subject != nil {
 		if subject.Stat != nil {
@@ -296,7 +323,7 @@ func differentialResult(ctx context.Context, asset mechanics.Asset, subject *mec
 	}
 	return differential.Compare(ctx, asset.Code, asset.Issuer,
 		differential.NewSubjectProvider(statFlags, accountFlags),
-		differential.New(rpcURL))
+		client)
 }
 
 // writeFlags prints a flag reading in a stable order, so agreement and
@@ -352,8 +379,8 @@ func writeVerifyResult(w io.Writer, res *VerifyResult, asJSON bool) error {
 				res.Local.Severity, res.Local.Flags, res.Local.EvidenceHash)
 		}
 		if res.Chain != nil {
-			_, _ = fmt.Fprintf(w, "chain: severity=%d flags=%d evidence_hash=%s attested_at=%d preimage_version=%d\n",
-				res.Chain.Severity, res.Chain.Flags, res.Chain.EvidenceHash, res.Chain.AttestedAt, res.Chain.PreimageVersion)
+			_, _ = fmt.Fprintf(w, "chain: severity=%d flags=%d evidence_hash=%s attested_at=%d\n",
+				res.Chain.Severity, res.Chain.Flags, res.Chain.EvidenceHash, res.Chain.AttestedAt)
 		}
 	}
 	if res.Differential != nil {
@@ -424,21 +451,22 @@ func verifyBundle(path string, asJSON bool, w io.Writer) (int, error) {
 }
 
 func runVerify(args []string) error {
-	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	fs := newFlagSet("verify")
+	cache := cacheFlags(fs)
 	maxAge := fs.Int64("max-age", 0, "treat an attestation older than this many seconds as stale (0 disables the age check)")
 	asJSON := fs.Bool("json", false, "print the verdict as JSON for scripting")
 	bundlePath := fs.String("bundle", "",
 		"verify an offline attestation bundle instead of a live scan (cannot be combined with -max-age)")
 	differentialEnabled := fs.Bool("differential", false,
 		"also re-read the issuer's flags through Soroban RPC; disagreement fails verification")
-	rpcURL := fs.String("rpc", differential.DefaultURL,
-		"Soroban RPC URL used by -differential (distinct from -registry-rpc)")
+	rpcURL := fs.String("rpc", "",
+		"Soroban RPC URL used by -differential (default: the scan network's public RPC; required for pubnet)")
 	registryRPC := fs.String("registry-rpc", envOr("ASSAY_RPC_URL", registry.DefaultRPCURL),
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
 		"registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"),
-		"network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, os.Stderr)
+	scanNetwork := verifyScanNetwork(fs)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -480,8 +508,25 @@ func runVerify(args []string) error {
 	differentialRPC := ""
 	if *differentialEnabled {
 		differentialRPC = *rpcURL
+		if differentialRPC == "" {
+			differentialRPC = autoRPC
+		}
 	}
-	scanner := scan.New()
+	hz, declared, err := selectNetwork(*scanNetwork, os.Getenv("ASSAY_HORIZON_URL"))
+	if err != nil {
+		return err
+	}
+	scanner := scan.NewWithOptions(cache())
+	if hz != "" {
+		scanner.Horizon = horizon.New(hz)
+		scanner.Network = declared
+		if declared == "" {
+			scanner.Network, err = scanner.Horizon.Network()
+			if err != nil {
+				return fmt.Errorf("verify: resolve scan network: %w", err)
+			}
+		}
+	}
 	reader := newRegistryReader(*registryRPC, *contractID, *network)
 	res, verdict := verifyAsset(ctx, asset, *maxAge, time.Now(),
 		scanner.ScanWithSubject,

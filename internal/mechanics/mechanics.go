@@ -119,6 +119,10 @@ type Evidence struct {
 	// reproducing. A future encoding may bind it; that would be a version bump.
 	RequestedURL string `json:"requested_url,omitempty"`
 	Claim        string `json:"claim"`
+	// Outcome is a machine-readable result used by consumers such as the
+	// history view. It is deliberately outside the evidence_hash preimage,
+	// which encodes only Source, URL and Claim.
+	Outcome EvidenceOutcome `json:"-"`
 	// RetrievedAt is when this specific fact was observed from the source (or
 	// when the attempt was made, if the fetch failed).
 	//
@@ -158,6 +162,17 @@ type Evidence struct {
 	LedgerSequence int64 `json:"ledger_sequence,omitempty"`
 }
 
+// EvidenceOutcome classifies a result that must not be reconstructed from
+// claim text, which can contain issuer-controlled values.
+type EvidenceOutcome string
+
+// EvidenceOutcome values classify structured evidence results for consumers.
+const (
+	EvidenceOutcomeListed    EvidenceOutcome = "listed"
+	EvidenceOutcomeMalicious EvidenceOutcome = "malicious"
+	EvidenceOutcomeBlocked   EvidenceOutcome = "blocked"
+)
+
 // UnmarshalJSON decodes an Evidence object, ensuring LatestLedger and
 // LedgerSequence remain synchronized if either was emitted in JSON.
 func (e *Evidence) UnmarshalJSON(b []byte) error {
@@ -195,6 +210,10 @@ type Finding struct {
 	// evidence of abuse does not become less true when a second source is
 	// down.
 	Undetermined bool `json:"undetermined"`
+	// UndeterminedSource names the source (or comma-joined sources) that caused
+	// this finding to be undetermined. Set explicitly by each check at the point
+	// where Undetermined is set, so attribution never depends on parsing Reasoning.
+	UndeterminedSource string `json:"undetermined_source,omitempty"`
 	// UndeterminedBySource records which source caused this finding to be
 	// undetermined. This distinguishes a source failing (e.g. StellarExpert
 	// unreachable) from a source being skipped (e.g. home_domain empty).
@@ -231,7 +250,12 @@ type Finding struct {
 // twenty seconds after the Horizon one must not report Horizon's instant.
 type Subject struct {
 	Asset Asset
-	Stat  *horizon.AssetStat
+	// HorizonURL is the base URL of the Horizon instance that answered this
+	// scan (e.g. "https://horizon.stellar.org" or "https://horizon-testnet.stellar.org").
+	// When empty, Horizon evidence URLs fall back to the DefaultURL for the
+	// Subject's Network.
+	HorizonURL string
+	Stat       *horizon.AssetStat
 	// StatFetchedAt is when Horizon answered the /assets lookup.
 	StatFetchedAt time.Time
 	// StatLedger is the ledger sequence Horizon reported for the /assets query.
@@ -241,6 +265,37 @@ type Subject struct {
 	IssuerFetchedAt time.Time
 	// IssuerLedger is the ledger sequence Horizon reported for the /accounts query.
 	IssuerLedger int64
+	// IssuerMerged is set when the issuer account returned 404 from Horizon's
+	// /accounts endpoint, indicating the account has been merged. The asset
+	// record (Stat) may still exist. The capability check is undetermined in
+	// this case because the second copy of flags is unavailable.
+	IssuerMerged bool
+
+	// SACAdmin is the administrator of the asset's Stellar Asset Contract, as a
+	// G… or C… strkey, when it could be read (#356). It defaults to the issuer
+	// when the SAC is first enabled and can be moved with the SAC's set_admin
+	// (CAP-46-06). Once moved, the issuer flags no longer describe who can mint,
+	// claw back or set_authorized through the contract.
+	//
+	// It is evidence only: nothing in the severity rules reads it. When it was
+	// not read, SACAdmin is empty and SACAdminErr/SACAdminSkipped says why — the
+	// two are distinct, because "the RPC failed" and "no RPC endpoint was
+	// configured" are different facts from "the admin is the issuer".
+	SACAdmin string
+	// SACAddress is the SAC whose admin was read, so the statement can be
+	// re-checked against a specific contract.
+	SACAddress string
+	// SACAdminURL attributes the admin read to the RPC endpoint or explorer page.
+	SACAdminURL string
+	// SACAdminErr records why the admin could not be read, verbatim.
+	SACAdminErr string
+	// SACAdminSkipped records that the lookup was not attempted at all (no RPC
+	// endpoint configured for this network), which is not the same as a failed
+	// fetch.
+	SACAdminSkipped     string
+	SACAdminFetchedAt   time.Time
+	SACAdminAttemptedAt time.Time
+	SACAdminLedger      int64
 
 	// Toml is the issuer's stellar.toml if it resolved. TomlErr records why it
 	// did not, and is reported verbatim rather than being smoothed over.
@@ -271,16 +326,18 @@ type Subject struct {
 	// are when it was asked and did not. AttemptedAt is always set (the attempt
 	// happened whether or not it succeeded), so failure evidence always has a
 	// time to carry.
-	Directory            *stellarexpert.DirectoryEntry
-	DirectoryURL         string
-	DirectoryErr         string
-	DirectoryFetchedAt   time.Time
-	DirectoryAttemptedAt time.Time
-	Blocked              *stellarexpert.BlockedDomain
-	BlockedURL           string
-	BlockedErr           string
-	BlockedFetchedAt     time.Time
-	BlockedAttemptedAt   time.Time
+	Directory              *stellarexpert.DirectoryEntry
+	DirectoryURL           string
+	DirectoryErr           string
+	DirectoryNotApplicable string
+	DirectoryFetchedAt     time.Time
+	DirectoryAttemptedAt   time.Time
+	Blocked                *stellarexpert.BlockedDomain
+	BlockedURL             string
+	BlockedErr             string
+	BlockedNotApplicable   string
+	BlockedFetchedAt       time.Time
+	BlockedAttemptedAt     time.Time
 	// BlockedSkipped is set when the malicious-domain blocklist could not be
 	// consulted at all, because there was no domain to key the lookup on: the
 	// issuer advertises no home_domain. It is distinct from BlockedErr (the
@@ -293,6 +350,9 @@ type Subject struct {
 	// that ran it and found nothing.
 	BlockedSkipped string
 
+	// ReputationSkipped records why public reputation providers do not apply.
+	ReputationSkipped string
+
 	// ExpertAsset is StellarExpert's asset-level metadata (supply, trustline
 	// counters and the published rating) when it could be retrieved.
 	// ExpertAssetErr records why it could not, and ExpertAssetURL attributes
@@ -304,11 +364,12 @@ type Subject struct {
 	//
 	// FetchedAt is when the endpoint answered; AttemptedAt is when it was
 	// asked, for failure evidence, which has no completion time to carry.
-	ExpertAsset            *stellarexpert.Asset
-	ExpertAssetURL         string
-	ExpertAssetErr         string
-	ExpertAssetFetchedAt   time.Time
-	ExpertAssetAttemptedAt time.Time
+	ExpertAsset              *stellarexpert.Asset
+	ExpertAssetURL           string
+	ExpertAssetErr           string
+	ExpertAssetNotApplicable string
+	ExpertAssetFetchedAt     time.Time
+	ExpertAssetAttemptedAt   time.Time
 
 	// AssetLists are the SEP-0042 curated lists consulted for this asset, one
 	// entry per configured list, in configuration order. Empty when no list is
@@ -326,7 +387,19 @@ type Subject struct {
 	// Holder is the account ID of a specific holder when per-trustline analysis
 	// was requested. Empty when no holder was specified; the trustline check is
 	// not run in that case and behavior is identical to a no-holder scan.
+	//
+	// When the caller supplied a muxed address (M…), Holder is the base G…
+	// account the muxed address resolves to, because a muxed account has no
+	// ledger entry of its own (SEP-23). HolderMuxed then carries the address the
+	// caller actually asked about, so the report can state the resolution.
 	Holder string
+	// HolderMuxed is the original M… address a caller supplied as the holder,
+	// when it was muxed. Empty for a plain G… holder. It is reported as
+	// attributed evidence by the trustline check and never affects severity.
+	HolderMuxed string
+	// HolderMuxedID is the 64-bit multiplexing id decoded from HolderMuxed. It
+	// is meaningful only when HolderMuxed is set.
+	HolderMuxedID uint64
 	// HolderTrustline is the holder's balance entry for this asset. Populated
 	// when Holder is non-empty and the holder holds the asset.
 	// HolderTrustlineErr records why it was not available.
@@ -342,6 +415,21 @@ type Subject struct {
 	HolderAttemptedAt time.Time
 	// HolderLedger is the ledger sequence Horizon reported for the holder trustline query.
 	HolderLedger int64
+
+	// HolderContract marks a C… contract holder (issue #619). A contract
+	// cannot hold a trustline: its balance of a classic asset is an entry in
+	// the asset's Stellar Asset Contract storage, read over Stellar RPC rather
+	// than Horizon. HolderTrustline then carries that entry's authorized and
+	// clawback fields (IsAuthorizedToMaintainLiabilities is always false: a
+	// SAC balance has no partial-freeze state), and the other Holder* fields
+	// keep their meaning with RPC as the source.
+	HolderContract bool
+	// HolderSAC is the SAC address the contract holder's balance was read
+	// from. Set only with HolderContract.
+	HolderSAC string
+	// HolderSourceURL is the RPC endpoint the contract holder's balance was
+	// read through, cited as the evidence URL. Set only with HolderContract.
+	HolderSourceURL string
 
 	// ScannedAt is when the scan started. It is the report-level timestamp:
 	// evidence carries the time of the source it came from, and the report
@@ -411,6 +499,106 @@ type AssetListSignal struct {
 	Err string
 }
 
+// Network-inapplicable reputation source reasons on testnet (#743).
+// StellarExpert's curated directory and domain blocklists cover mainnet assets,
+// and its testnet asset directory has sparse or no ratings. Reporting these
+// explicitly as not applicable separates a network property from a source outage
+// so testnet scans are not forced into undetermined.
+const (
+	// TestnetDirectoryNotApplicable explains why stellar.expert/directory is
+	// not applicable on testnet.
+	TestnetDirectoryNotApplicable = "StellarExpert curated directory covers mainnet issuers only; not applicable on testnet"
+	// TestnetBlockedNotApplicable explains why stellar.expert/blocked-domains
+	// is not applicable on testnet.
+	TestnetBlockedNotApplicable = "StellarExpert malicious-domain blocklist covers mainnet assets only; not applicable on testnet"
+	// TestnetExpertAssetNotApplicable explains why stellar.expert/asset is
+	// not applicable on testnet.
+	TestnetExpertAssetNotApplicable = "StellarExpert testnet asset directory has sparse or no ratings; not applicable on testnet"
+)
+
+func (s *Subject) directoryNotApplicable() string {
+	if s.DirectoryNotApplicable != "" {
+		return s.DirectoryNotApplicable
+	}
+	if s.Network == horizon.TestNet && s.Directory == nil && s.DirectoryErr == "" {
+		return TestnetDirectoryNotApplicable
+	}
+	return ""
+}
+
+func (s *Subject) blockedNotApplicable() string {
+	if s.BlockedNotApplicable != "" {
+		return s.BlockedNotApplicable
+	}
+	if s.Network == horizon.TestNet && s.Blocked == nil && s.BlockedErr == "" {
+		return TestnetBlockedNotApplicable
+	}
+	return ""
+}
+
+func (s *Subject) expertAssetNotApplicable() string {
+	if s.ExpertAssetNotApplicable != "" {
+		return s.ExpertAssetNotApplicable
+	}
+	if s.Network == horizon.TestNet && s.ExpertAsset == nil && s.ExpertAssetErr == "" {
+		return TestnetExpertAssetNotApplicable
+	}
+	return ""
+}
+
+// SourceOutcome is one data source consulted during a scan: its name, the URL
+// that was requested, the outcome, and when it was attempted or answered.
+type SourceOutcome struct {
+	// Source is the stable identifier used elsewhere in the report
+	// (e.g. "horizon", "stellar.toml", "stellar.expert/directory").
+	Source string `json:"source"`
+	// URL is the endpoint that was consulted (or would have been, for skipped).
+	URL string `json:"url,omitempty"`
+	// Outcome is one of: "answered", "not_listed", "failed", "skipped", "not_applicable".
+	//   answered       – the source returned data for this asset.
+	//   not_listed     – the source answered but had no entry for the asset.
+	//   failed         – the fetch or parse failed; details are in Evidence.
+	//   skipped        – the source was not consulted (e.g. no home_domain).
+	//   not_applicable – the source does not apply to this network (e.g. mainnet-only
+	//                    reputation sources on testnet); Reason explains why.
+	Outcome string `json:"outcome"`
+	// Reason explains why an optional source was skipped, failed, or is not
+	// applicable on the scanned network.
+	Reason string `json:"reason,omitempty"`
+	// RetrievedAt is when the source answered or when the attempt was made
+	// for a failed fetch. Zero for skipped or not_applicable sources.
+	RetrievedAt CanonicalTime `json:"retrieved_at,omitempty"`
+}
+
+// DistributionAccounts summarises Horizon's per-authorization trustline holder
+// counts on the /assets record (#766). Restricted is the sum of holders in
+// partial freeze (authorized_to_maintain_liabilities) and full freeze
+// (unauthorized).
+type DistributionAccounts struct {
+	Authorized                      int `json:"authorized"`
+	AuthorizedToMaintainLiabilities int `json:"authorized_to_maintain_liabilities"`
+	Unauthorized                    int `json:"unauthorized"`
+	Restricted                      int `json:"restricted"`
+}
+
+// DistributionBalances summarises Horizon's per-authorization balance totals on
+// the /assets record (#766), kept as the exact decimal strings Horizon returns.
+type DistributionBalances struct {
+	Authorized                      string `json:"authorized"`
+	AuthorizedToMaintainLiabilities string `json:"authorized_to_maintain_liabilities"`
+	Unauthorized                    string `json:"unauthorized"`
+}
+
+// Distribution reports the asset's trustline holder counts and balances across
+// authorization states from Horizon's /assets record (#766). It is JSON-only
+// report metadata outside the evidence_hash preimage and does not alter
+// severity (whether restricted counts produce a finding is deferred until a
+// severity rule is settled).
+type Distribution struct {
+	Accounts DistributionAccounts `json:"accounts"`
+	Balances DistributionBalances `json:"balances"`
+}
+
 // ReportSchemaVersion is the current value Report.SchemaVersion marshals as
 // (issue #44). Bump it on any breaking change to the report JSON shape; see
 // the compatibility rule on the field.
@@ -475,6 +663,18 @@ type Check interface {
 	ID() string
 	// Describe states what the check concludes, and what it does not.
 	Describe() string
+	// Inputs names the Subject fields the check reads, by their Go field name
+	// (for example "Stat" or "Toml").
+	//
+	// It is a declaration, not a mechanism: Run can still read anything
+	// reachable from the Subject. What it buys is auditability and a test.
+	// Severity derives only from capability checks, and that property is easier
+	// to keep when each check's inputs are explicit; the list also documents
+	// which sources a check depends on, which is what decides undetermined
+	// (#413). A test in this package (TestChecksDeclareTheirInputs) fails when
+	// varying an undeclared field changes the check's finding, so the list
+	// cannot quietly go stale.
+	Inputs() []string
 	// Run classifies the subject.
 	Run(ctx context.Context, s *Subject) (Finding, error)
 }
@@ -587,6 +787,33 @@ type Report struct {
 	// whether the hashed bytes name it. Serialized so a report document can
 	// carry the fact that it was produced under identity binding.
 	ScannerBound bool `json:"scanner_bound,omitempty"`
+
+	// ScannerVersion names the build that produced this report (#764): the
+	// release tag, or "dev+<commit>" for a development build. It is report
+	// metadata outside the evidence preimage (like AccountabilityReason and
+	// Sources), so adding it changes no existing evidence hash. A consumer
+	// comparing two verdicts can tell whether the scanner changed between
+	// them, which scanner_bound alone cannot say.
+	ScannerVersion string `json:"scanner_version,omitempty"`
+
+	// Distribution summarises Horizon's per-authorization trustline holder
+	// counts and balances (#766), including maintain-liabilities-only and
+	// unauthorized (frozen) trustlines. JSON-only metadata outside the
+	// evidence preimage; absent when Horizon returned no asset stat record.
+	Distribution *Distribution `json:"distribution,omitempty"`
+
+	// Sources summarises each data source consulted during the scan: its URL,
+	// outcome and retrieval time. It is JSON-only and outside the evidence
+	// preimage (like RequestedURL and LatestLedger), so adding it does not
+	// change the hash of any existing report. Its purpose is to let a
+	// consumer answer "which source failed?" without parsing Evidence claims
+	// in English — the first debugging step docs/debugging-a-verdict.md
+	// currently asks the reader to perform by hand.
+	//
+	// Outcome values: "answered" (source returned data), "not_listed" (source
+	// answered but the asset was not found), "failed" (fetch or parse error),
+	// "skipped" (source was not consulted — e.g. blocklist needs home_domain).
+	Sources []SourceOutcome `json:"sources,omitempty"`
 
 	Mechanics     Mechanic                `json:"-"`
 	MechanicNames []string                `json:"mechanics"`
@@ -761,10 +988,13 @@ func (e *Engine) Run(ctx context.Context, s *Subject) (*Report, error) {
 			rep.UndeterminedChecks = append(rep.UndeterminedChecks, f.Check)
 			undeterminedCount++
 
-			// Determine the source that caused the undetermined status.
-			// Priority: 1) evidence source, 2) reasoning keywords, 3) subject fields.
-			source := determineUndeterminedSource(f, s)
-			rep.UndeterminedBySource[source]++
+			src := f.UndeterminedSource
+			if src == "" {
+				src = "unknown"
+			}
+			for _, s := range strings.Split(src, ",") {
+				rep.UndeterminedBySource[strings.TrimSpace(s)]++
+			}
 		}
 
 		if f.Accountability != nil {
@@ -819,57 +1049,222 @@ func (e *Engine) Run(ctx context.Context, s *Subject) (*Report, error) {
 		return rep.Findings[i].Severity > rep.Findings[j].Severity
 	})
 	sort.Strings(rep.CheckSet)
+	rep.Distribution = distributionFromSubject(s)
+	rep.Sources = sourcesFromSubject(s)
 	return rep, nil
 }
 
-// determineUndeterminedSource figures out which source caused a check to be
-// undetermined. It prioritizes: 1) the finding's evidence source, 2) keywords
-// in the reasoning, 3) subject-level failure fields.
-func determineUndeterminedSource(f Finding, s *Subject) string {
-	// 1) Check the finding's evidence for a source attribution.
-	if len(f.Evidence) > 0 {
-		for _, e := range f.Evidence {
-			if e.Source != "" {
-				return e.Source
-			}
+// distributionFromSubject projects Horizon's per-authorization holder counts
+// and balance totals onto the report (#766). Nil when the Subject has no Stat
+// record (for example a synthetic unit-test subject that never populated Stat).
+func distributionFromSubject(s *Subject) *Distribution {
+	if s == nil || s.Stat == nil {
+		return nil
+	}
+	maint := s.Stat.Accounts.AuthorizedToMaintainLiabilities
+	unauth := s.Stat.Accounts.Unauthorized
+	return &Distribution{
+		Accounts: DistributionAccounts{
+			Authorized:                      s.Stat.Accounts.Authorized,
+			AuthorizedToMaintainLiabilities: maint,
+			Unauthorized:                    unauth,
+			Restricted:                      maint + unauth,
+		},
+		Balances: DistributionBalances{
+			Authorized:                      s.Stat.Balances.Authorized,
+			AuthorizedToMaintainLiabilities: s.Stat.Balances.AuthorizedToMaintainLiabilities,
+			Unauthorized:                    s.Stat.Balances.Unauthorized,
+		},
+	}
+}
+
+// sourcesFromSubject derives the per-source outcome summary from a Subject.
+// It is called after all checks run and is JSON-only: its output is not part
+// of any evidence preimage.
+func sourcesFromSubject(s *Subject) []SourceOutcome {
+	var out []SourceOutcome
+
+	// Horizon — asset stat (URL not stored in Subject; see Evidence for the full endpoint)
+	statOutcome := "failed"
+	statAt := NewCanonicalTime(s.StatFetchedAt)
+	if s.Stat != nil {
+		statOutcome = "answered"
+	}
+	out = append(out, SourceOutcome{
+		Source:      "horizon",
+		Outcome:     statOutcome,
+		RetrievedAt: statAt,
+	})
+
+	// Horizon — issuer account
+	issuerOutcome := "failed"
+	issuerAt := NewCanonicalTime(s.IssuerFetchedAt)
+	if s.Issuer != nil {
+		issuerOutcome = "answered"
+	}
+	out = append(out, SourceOutcome{
+		Source:      "horizon/account",
+		Outcome:     issuerOutcome,
+		RetrievedAt: issuerAt,
+	})
+
+	// stellar.toml
+	tomlOutcome := "failed"
+	tomlAt := NewCanonicalTime(s.TomlAttemptedAt)
+	if s.TomlErr == "" && s.Toml != nil {
+		tomlOutcome = "answered"
+		if !s.Toml.FetchedAt.IsZero() {
+			tomlAt = NewCanonicalTime(s.Toml.FetchedAt)
 		}
 	}
+	out = append(out, SourceOutcome{
+		Source:      "stellar.toml",
+		URL:         s.TomlURL,
+		Outcome:     tomlOutcome,
+		RetrievedAt: tomlAt,
+	})
 
-	// 2) Check reasoning keywords for source hints.
-	low := strings.ToLower(f.Reasoning)
-	if strings.Contains(low, "horizon") || strings.Contains(low, "asset not found") {
-		return "horizon"
-	}
-	if strings.Contains(low, "stellar.expert/directory") || strings.Contains(low, "curated directory") {
-		return "stellar.expert/directory"
-	}
-	if strings.Contains(low, "stellar.expert/blocked") || strings.Contains(low, "blocked-domains") {
-		return "stellar.expert/blocked-domains"
-	}
-	if strings.Contains(low, "home_domain") || strings.Contains(low, "stellar.toml") {
-		return "stellar.toml"
-	}
-	if strings.Contains(low, "trustline") {
-		return "horizon/trustline"
+	if s.ReputationSkipped != "" {
+		for _, source := range []string{"stellar.expert/directory", "stellar.expert/blocked-domains", "stellar.expert/asset"} {
+			out = append(out, SourceOutcome{Source: source, Outcome: "skipped", Reason: s.ReputationSkipped})
+		}
+		return appendAdminSource(out, s)
 	}
 
-	// 3) Fall back to subject-level failure fields.
-	if s.Stat == nil {
-		return "horizon"
-	}
-	if s.DirectoryErr != "" {
-		return "stellar.expert/directory"
-	}
-	if s.BlockedErr != "" {
-		return "stellar.expert/blocked-domains"
-	}
-	if s.TomlErr != "" {
-		return "stellar.toml"
-	}
-	if s.HolderTrustlineErr != "" || s.HolderTrustline == nil {
-		return "horizon/trustline"
+	// stellar.expert/directory
+	if reason := s.directoryNotApplicable(); reason != "" {
+		out = append(out, SourceOutcome{
+			Source:  "stellar.expert/directory",
+			URL:     s.DirectoryURL,
+			Outcome: "not_applicable",
+			Reason:  reason,
+		})
+	} else {
+		dirOutcome := "failed"
+		dirAt := NewCanonicalTime(s.DirectoryAttemptedAt)
+		if s.DirectoryErr == "" {
+			if s.Directory != nil {
+				dirOutcome = "answered"
+			} else {
+				dirOutcome = "not_listed"
+			}
+			if !s.DirectoryFetchedAt.IsZero() {
+				dirAt = NewCanonicalTime(s.DirectoryFetchedAt)
+			}
+		}
+		out = append(out, SourceOutcome{
+			Source:      "stellar.expert/directory",
+			URL:         s.DirectoryURL,
+			Outcome:     dirOutcome,
+			RetrievedAt: dirAt,
+		})
 	}
 
-	// 4) Last resort: generic label.
-	return "unknown"
+	// stellar.expert/blocked-domains
+	if reason := s.blockedNotApplicable(); reason != "" {
+		out = append(out, SourceOutcome{
+			Source:  "stellar.expert/blocked-domains",
+			URL:     s.BlockedURL,
+			Outcome: "not_applicable",
+			Reason:  reason,
+		})
+	} else if s.BlockedSkipped != "" {
+		out = append(out, SourceOutcome{
+			Source:  "stellar.expert/blocked-domains",
+			URL:     s.BlockedURL,
+			Outcome: "skipped",
+		})
+	} else {
+		blockedOutcome := "failed"
+		blockedAt := NewCanonicalTime(s.BlockedAttemptedAt)
+		if s.BlockedErr == "" {
+			if s.Blocked != nil {
+				blockedOutcome = "answered"
+			} else {
+				blockedOutcome = "not_listed"
+			}
+			if !s.BlockedFetchedAt.IsZero() {
+				blockedAt = NewCanonicalTime(s.BlockedFetchedAt)
+			}
+		}
+		out = append(out, SourceOutcome{
+			Source:      "stellar.expert/blocked-domains",
+			URL:         s.BlockedURL,
+			Outcome:     blockedOutcome,
+			RetrievedAt: blockedAt,
+		})
+	}
+
+	// stellar.expert/asset (best-effort, omitted when not attempted on pubnet,
+	// recorded explicitly when not applicable on this network)
+	if reason := s.expertAssetNotApplicable(); reason != "" {
+		out = append(out, SourceOutcome{
+			Source:  "stellar.expert/asset",
+			URL:     s.ExpertAssetURL,
+			Outcome: "not_applicable",
+			Reason:  reason,
+		})
+	} else if s.ExpertAssetURL != "" {
+		expertOutcome := "failed"
+		expertAt := NewCanonicalTime(s.ExpertAssetAttemptedAt)
+		if s.ExpertAssetErr == "" && s.ExpertAsset != nil {
+			expertOutcome = "answered"
+			if !s.ExpertAssetFetchedAt.IsZero() {
+				expertAt = NewCanonicalTime(s.ExpertAssetFetchedAt)
+			}
+		}
+		out = append(out, SourceOutcome{
+			Source:      "stellar.expert/asset",
+			URL:         s.ExpertAssetURL,
+			Outcome:     expertOutcome,
+			RetrievedAt: expertAt,
+		})
+	}
+
+	// SEP-0042 asset lists — one entry per configured list
+	for _, al := range s.AssetLists {
+		listOutcome := "failed"
+		listAt := NewCanonicalTime(al.AttemptedAt)
+		if al.Err == "" {
+			if al.Listed {
+				listOutcome = "answered"
+			} else {
+				listOutcome = "not_listed"
+			}
+			if !al.FetchedAt.IsZero() {
+				listAt = NewCanonicalTime(al.FetchedAt)
+			}
+		}
+		source := "asset-list"
+		if al.Name != "" {
+			source = "asset-list/" + al.Name
+		}
+		out = append(out, SourceOutcome{
+			Source:      source,
+			URL:         al.URL,
+			Outcome:     listOutcome,
+			RetrievedAt: listAt,
+		})
+	}
+
+	return appendAdminSource(out, s)
+}
+
+func appendAdminSource(out []SourceOutcome, s *Subject) []SourceOutcome {
+	// Admin reads are optional evidence. An absent endpoint is not a clean read.
+	if s.SACAdminSkipped != "" || s.SACAdminErr != "" || s.SACAdmin != "" {
+		admin := SourceOutcome{Source: "sac_admin", URL: s.SACAdminURL}
+		switch {
+		case s.SACAdminSkipped != "":
+			admin.Outcome, admin.Reason = "skipped", s.SACAdminSkipped
+		case s.SACAdminErr != "":
+			admin.Outcome, admin.Reason = "failed", s.SACAdminErr
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminAttemptedAt)
+		default:
+			admin.Outcome = "answered"
+			admin.RetrievedAt = NewCanonicalTime(s.SACAdminFetchedAt)
+		}
+		out = append(out, admin)
+	}
+	return out
 }

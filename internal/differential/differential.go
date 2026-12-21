@@ -52,6 +52,88 @@ import (
 // set BaseURL explicitly to an RPC endpoint the operator trusts.
 const DefaultURL = "https://soroban-testnet.stellar.org"
 
+// DefaultURLFor answers which Soroban RPC endpoint a differential run should
+// use when the caller gave none (#750). Testnet has the SDF-operated public
+// endpoint that DefaultURL names. For pubnet the SDF publishes no stable RPC
+// hostname, so the answer is empty: the caller must pass an explicit URL
+// rather than silently comparing a pubnet scan against a testnet RPC.
+func DefaultURLFor(net horizon.Network) string {
+	if net == horizon.TestNet {
+		return DefaultURL
+	}
+	return ""
+}
+
+// ErrNetworkMismatch reports that the Soroban RPC serves a different network
+// than the scan declared (#750). A comparison across two chains can report a
+// spurious mismatch or, worse, a spurious agreement, so it must abort.
+var ErrNetworkMismatch = errors.New("differential: rpc serves a different network")
+
+// NetworkPassphrase asks the RPC which network it serves (getNetwork) and
+// returns its passphrase. A transport or protocol failure is wrapped in ErrRPC.
+func (c *Client) NetworkPassphrase(ctx context.Context) (string, error) {
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "getNetwork",
+	})
+	if err != nil {
+		return "", fmt.Errorf("%w: encode request: %w", ErrRPC, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL, strings.NewReader(string(payload)))
+	if err != nil {
+		return "", fmt.Errorf("%w: build request: %w", ErrRPC, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", c.UserAgent)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: post %s: %w", ErrRPC, c.BaseURL, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: status %d", ErrRPC, resp.StatusCode)
+	}
+	var body struct {
+		Result *struct {
+			Passphrase string `json:"passphrase"`
+		} `json:"result"`
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, MaxBody)).Decode(&body); err != nil {
+		return "", fmt.Errorf("%w: decode response: %w", ErrRPC, err)
+	}
+	if body.Error != nil {
+		return "", fmt.Errorf("%w: rpc error %d: %s", ErrRPC, body.Error.Code, body.Error.Message)
+	}
+	if body.Result == nil || body.Result.Passphrase == "" {
+		return "", fmt.Errorf("%w: getNetwork returned no passphrase", ErrRPC)
+	}
+	return body.Result.Passphrase, nil
+}
+
+// VerifyNetwork fetches the RPC's network passphrase once and refuses a
+// mismatch with the scan's declared network, naming both (#750). An empty
+// declared network (a report that predates network binding) skips the check:
+// there is nothing to compare against, and refusing would break old reports.
+func (c *Client) VerifyNetwork(ctx context.Context, declared horizon.Network) error {
+	if declared == "" {
+		return nil
+	}
+	served, err := c.NetworkPassphrase(ctx)
+	if err != nil {
+		return err
+	}
+	if served != string(declared) {
+		return fmt.Errorf("%w: rpc serves %q, scan declares %q",
+			ErrNetworkMismatch, served, string(declared))
+	}
+	return nil
+}
+
 // MaxBody caps an RPC response read, on the same principle as the other
 // fetchers: a broken or hostile server must not be able to stream an
 // unbounded body at the scanner. A single account ledger entry is a few

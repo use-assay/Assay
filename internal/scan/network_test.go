@@ -3,9 +3,12 @@ package scan_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/scan"
 )
@@ -132,5 +135,57 @@ func TestNewDeclaresPubnet(t *testing.T) {
 	sc := scan.New()
 	if sc.Network != horizon.PublicNet {
 		t.Fatalf("scan.New().Network = %q, want the pubnet passphrase", sc.Network)
+	}
+}
+
+// An unrecognized ASSAY_HORIZON_URL must not silently default to pubnet:
+// NewWithOptions leaves Network empty so Subject refuses until the caller
+// declares which ledger the host serves (#742).
+func TestNewWithCustomHorizonDoesNotDefaultToPubnet(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "https://horizon.internal.example")
+	sc := scan.NewWithOptions(scan.DefaultOptions())
+	if sc.Network != "" {
+		t.Fatalf("sc.Network = %q, want empty for an unrecognized Horizon host", sc.Network)
+	}
+	_, err := sc.Subject(context.Background(), mustParse(t, "USDC-"+scanIssuer))
+	if !errors.Is(err, horizon.ErrUnknownNetwork) {
+		t.Fatalf("Subject error = %v, want ErrUnknownNetwork", err)
+	}
+}
+
+func TestPrivateNetworkScan(t *testing.T) {
+	fs := newFakeSources(t)
+	hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte(`{"network_passphrase":"Local Test"}`))
+			return
+		}
+		fs.horizon.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer hz.Close()
+	sc := networkFixture(t, hz.URL, "Local Test")
+	sc.SACAdminRPC = ""
+	sc.Expert = nil // a private issuer must never be sent to a public provider
+	asset := mustParse(t, "USDC-"+scanIssuer)
+	rep, err := sc.Scan(context.Background(), asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pre, err := attest.Preimage(rep)
+	if err != nil || !strings.Contains(pre, "network\tLocal Test\n") {
+		t.Fatalf("private network missing from preimage: %v %q", err, pre)
+	}
+	skipped := 0
+	for _, src := range rep.Sources {
+		if strings.HasPrefix(src.Source, "stellar.expert/") && src.Outcome == "skipped" && strings.Contains(src.Reason, "not applicable") {
+			skipped++
+		}
+	}
+	if skipped != 3 || !rep.Undetermined {
+		t.Fatalf("private reputation must be skipped and inconclusive: %+v", rep.Sources)
+	}
+	sc.Network = "Wrong Network"
+	if _, err := sc.Scan(context.Background(), asset); !errors.Is(err, horizon.ErrUnknownNetwork) {
+		t.Fatalf("wrong passphrase: %v", err)
 	}
 }

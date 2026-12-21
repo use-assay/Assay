@@ -30,6 +30,8 @@ use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env, Vec,
 };
 
+mod decision;
+
 /// No authorization flags: the issuer has no special power over holders.
 pub const SEVERITY_CLEAR: u32 = 0;
 /// `auth_required`: the issuer controls who may open a trustline.
@@ -53,6 +55,11 @@ pub const MECH_BLOCKLISTED: u32 = 1 << 5;
 /// Mechanics that let an issuer take a balance outright. Any asset matching
 /// this mask has `severity >= SEVERITY_HIGH` by construction.
 pub const CONFISCATION_MASK: u32 = MECH_CLAWBACK_ENABLED;
+
+// The pure decision module is compiled by both the contract and the Kani
+// harnesses; these assertions keep its copies of the ABI constants in sync.
+const _: () = assert!(CONFISCATION_MASK == decision::CONFISCATION_MASK);
+const _: () = assert!(SEVERITY_HIGH == decision::SEVERITY_HIGH);
 
 /// Capability bits only: the mechanics that are issuer powers over a holder's
 /// balance (auth_required, auth_revocable, auth_clawback_enabled). Everything
@@ -88,26 +95,30 @@ pub const POLICY_MASK_FREEZE_INCLUSIVE: u32 = MECH_AUTH_REVOCABLE | MECH_CLAWBAC
 ///
 /// Bump this whenever the entrypoint set, the [`Safety`] or [`Attestation`]
 /// shapes, the error codes, or the event schema change. Additive read-only
-/// entrypoints do not require a bump; removing or renaming one does. Version 1
-/// established the interface with [`Self::version`]; version 2 adds
-/// [`Self::cancel_admin_transfer`] and the [`AdminTransferCancelled`] event.
-/// Version 4 adds [`Quorum::InvalidArguments`], so a miscalibrated
+/// entrypoints do not require a bump; removing or renaming one does. Each bump
+/// is recorded in `docs/contract-interface.md` ("Interface versioning"), and a
+/// test fails if the constant runs ahead of that history.
+///
+/// Version 1 established the interface with [`Self::version`]. Version 2 adds
+/// [`Self::cancel_admin_transfer`] and the [`AdminTransferCancelled`] event,
+/// plus [`Error::InvalidAsset`], which `attest` and `attest_many` return for an
+/// address that cannot name a SAC. Version 3 adds `preimage_version` to the
+/// stored [`Safety`], written by [`Self::attest`] and [`Self::attest_many`], so
+/// a verifier can tell which encoding produced its `evidence_hash`. Version 4
+/// adds [`Quorum::InvalidArguments`], so a miscalibrated
 /// [`SafetyRegistry::quorum`] call is no longer reported as
 /// [`Quorum::Unavailable`] (an outage). A `match` on [`Quorum`] that was
 /// exhaustive under version 3 no longer compiles, and a consumer decoding the
-/// enum must learn the new case.
-pub const INTERFACE_VERSION: u32 = 4;
+/// enum must learn the new case. Version 5 adds `evidence_hash` and
+/// `preimage_version` to the published [`Attested`] event so it reconstructs
+/// the complete stored attestation.
+pub const INTERFACE_VERSION: u32 = 5;
 
 /// Event emitted on every successful `attest` write. Rejected attestations
-/// (`InvalidSeverity`, `InconsistentAttestation`, unauthorized caller) publish
-/// nothing, so observers never see writes that did not happen.
+/// publish nothing, so observers never see writes that did not happen.
 ///
-/// Topics: `("attest", asset)`. The asset address is a topic (not a data
-/// field) so indexers can subscribe by asset without decoding every event.
-/// Two topics stay well within the SDK's four-topic limit.
-///
-/// Data is a `Map` keyed by field name for readability from RPC output. The
-/// exact shape is part of the observable ABI: see `docs/contract-interface.md`.
+/// Topics: `("attest", asset)`. The data map carries every field of the stored
+/// [`Safety`] value except `asset`, which is the second topic.
 #[contractevent(topics = ["attest"])]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Attested {
@@ -118,10 +129,12 @@ pub struct Attested {
     pub severity: u32,
     /// Mechanic bitset written for the asset.
     pub flags: u32,
-    /// Ledger timestamp of the write, obtained from `env.ledger().timestamp()`
-    /// (seconds since Unix epoch). Authoritative for all on-chain freshness
-    /// decisions (`is_safe`, `is_safe_masked`). See `docs/timestamps.md`.
+    /// SHA-256 over the canonical evidence bundle.
+    pub evidence_hash: BytesN<32>,
+    /// Ledger timestamp of the write.
     pub attested_at: u64,
+    /// Preimage encoding version used to produce `evidence_hash`.
+    pub preimage_version: u32,
 }
 
 /// Event emitted on every successful `revoke`. A revoke that fails
@@ -245,37 +258,6 @@ pub struct Safety {
     pub preimage_version: u32,
 }
 
-/// Event emitted when an attestation is written or overwritten.
-///
-/// This event provides an on-chain audit trail so that any overwrite of an
-/// attestation can be detected and the previous value reconstructed from
-/// chain history.
-///
-/// Topics:
-/// - `"attest"`: static topic identifying the event type
-/// - `asset`: the Stellar Asset Contract address (as Address)
-///
-/// Data:
-/// - `previous`: the previous attestation, or `None` if this is the first
-///   attestation for this asset
-/// - `current`: the new attestation that was written
-///
-/// Retention: Soroban contract events are retained in ledger history for
-/// approximately 1 year (the same retention as ledger entries). Beyond that
-/// window, history is not reconstructible from chain alone; an off-chain
-/// indexer or archive is required for longer audit trails.
-#[contractevent(topics = ["attest"], data_format = "map")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AttestationEvent {
-    /// The asset this attestation is for.
-    pub asset: Address,
-    /// The previous attestation, if any. `None` means this is the first
-    /// attestation for this asset.
-    pub previous: Option<Safety>,
-    /// The new attestation that was written.
-    pub current: Safety,
-}
-
 /// Event emitted when the current admin proposes a two-step transfer of the
 /// admin role to `new_admin` via [`Self::transfer_admin`].
 ///
@@ -330,6 +312,10 @@ enum DataKey {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Error {
+    // Declared in ascending numeric order, and each value is pinned by
+    // `error_code_values_are_abi` below. Error codes are part of the ABI, so
+    // renumbering any variant is a breaking change; declaring them in order
+    // makes the next addition harder to misnumber (issue #354).
     /// `init` was called on an already-initialized contract.
     AlreadyInitialized = 1,
     /// The contract has no admin yet.
@@ -340,13 +326,13 @@ pub enum Error {
     /// set but severity is below `SEVERITY_HIGH`. Rejected at write time so a
     /// gate can rely on the invariant at read time.
     InconsistentAttestation = 4,
-    /// No pending admin transfer exists to accept.
-    NoPendingAdmin = 6,
     /// `revoke` was called for an asset with no attestation in storage.
     /// Returned rather than treated as a no-op so a revocation aimed at the
     /// wrong address fails loudly instead of reporting success while the
     /// attestation it was meant to withdraw still stands.
     NotAttested = 5,
+    /// No pending admin transfer exists to accept.
+    NoPendingAdmin = 6,
     /// `attest_many` was given more than [`MAX_BATCH_SIZE`] attestations.
     /// Rejected rather than truncated: silently dropping the tail would report
     /// success for assets that were never written, and the off-chain pipeline
@@ -487,14 +473,15 @@ fn write_attestation(
     env.storage().persistent().set(&key, &safety);
     extend_attestation(env, &key);
 
-    // Publish after the write. Emitting before would let a storage failure
-    // produce a visible "attest" for an attestation that does not exist;
-    // emitting after means indexers observe writes that actually happened.
+    // Publish after the write so an indexer observes only committed values.
+    // The event includes every stored Safety field for reconstruction.
     Attested {
         asset,
         severity,
         flags,
+        evidence_hash: safety.evidence_hash,
         attested_at,
+        preimage_version,
     }
     .publish(env);
 }
@@ -506,47 +493,37 @@ fn write_attestation(
 /// than picked for tidiness: it is the tightest of them divided down to leave
 /// headroom. The limits were read live on 2026-09-27 with
 /// `stellar network settings --network testnet` (protocol 28), and match
-/// `InvocationResourceLimits::mainnet()` in soroban-sdk 27.0.5. The cost column
-/// is a real 50-element batch measured through those same limits by
-/// `batch_size_bound_is_measured_and_holds_headroom`:
+/// `InvocationResourceLimits::mainnet()` in soroban-sdk 27.0.5. The live
+/// limits are 16 384 event bytes, 200 ledger writes, 400 footprint entries,
+/// 132 096 bytes written, 400 000 000 instructions, and 41 943 040 bytes of
+/// memory. `MAX_BATCH_SIZE` is conservative because each event now carries the
+/// complete stored `Safety` data (including a 32-byte evidence hash and the
+/// preimage version), not only the severity and mechanic bits.
 ///
-/// | Limit | Live network | A full 50-element batch |
-/// | --- | --- | --- |
-/// | **contract event bytes** | **16 384** | **10 000 (61%) — the binding limit** |
-/// | ledger entries written | 200 | 51 (26%) |
-/// | transaction footprint entries | 400 | 105 (26%) |
-/// | bytes written | 132 096 | 14 072 (11%) |
-/// | instructions | 400 000 000 | 3 383 545 (0.8%) |
-/// | memory | 41 943 040 | 544 276 (1.3%) |
-///
-/// # What actually binds
-///
-/// Each element publishes its own `Attested` event, and one such event costs
-/// exactly 200 bytes. The event budget therefore admits at most 81 elements
-/// no matter how frugal the writes are — 81 is the hard ceiling, and 100 was
-/// measured failing at `20000 > 16384`. 50 sits at 61% of that budget, leaves
-/// room for the event schema to grow before the cap is wrong, and costs a
-/// quarter of every other limit, including the write budget one would have
-/// guessed was binding.
-///
-/// Per-asset events are kept rather than collapsed into one batch-sized event
-/// precisely because of that cost: a single event would raise the ceiling, but
-/// it would take away the property that an indexer can subscribe by asset
-/// (`("attest", asset)` topics) and see every write to that asset without
-/// decoding batch bodies. A higher cap is worth less than that.
+/// Per-asset events remain separate so an indexer can subscribe by asset
+/// (`("attest", asset)`) without decoding a batch-wide event. The measured
+/// headroom test is authoritative if this schema or write path changes.
 ///
 /// `batch_size_bound_is_measured_and_holds_headroom` runs a full batch with the
 /// SDK's own mainnet resource enforcement switched on — which `Env::default`
-/// enables — and asserts both that it fits every limit and that the per-event
-/// cost has not moved, so the cap cannot quietly drift out from under the
-/// contract when the code below it changes.
-pub const MAX_BATCH_SIZE: u32 = 50;
+/// enables — and asserts that the expanded event schema fits with at least a
+/// third of the event budget unused. The cap is intentionally lower than the
+/// reduced batch bound required by the expanded event payload.
+pub const MAX_BATCH_SIZE: u32 = 30;
 
 #[contract]
 pub struct SafetyRegistry;
 
 #[contractimpl]
 impl SafetyRegistry {
+    fn safety_facts(s: &Safety) -> decision::SafetyFacts {
+        decision::SafetyFacts {
+            severity: s.severity,
+            flags: s.flags,
+            attested_at: s.attested_at,
+        }
+    }
+
     /// Sets the admin permitted to write attestations.
     pub fn init(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
@@ -684,9 +661,8 @@ impl SafetyRegistry {
     /// [`Error::InvalidAsset`]; see [`validate_asset_address`] for what that
     /// check can and cannot establish (#349).
     ///
-    /// Emits an [`AttestationEvent`] with the previous value (if any) and the
-    /// new value, providing an on-chain audit trail. See the event
-    /// documentation for retention semantics.
+    /// Emits an [`Attested`] event with every field of the newly stored
+    /// `Safety` value, allowing an indexer to reconstruct the attestation.
     pub fn attest(
         env: Env,
         asset: Address,
@@ -999,27 +975,17 @@ impl SafetyRegistry {
         let Some(safety) = Self::get_safety(env.clone(), asset) else {
             return false; // never attested: fail closed
         };
-
-        if safety.severity > max_severity {
-            return false;
-        }
-
-        // Defence in depth: attest() rejects this, but a gate must not depend
-        // on the writer having been correct.
-        if safety.flags & CONFISCATION_MASK != 0 && max_severity < SEVERITY_HIGH {
-            return false;
-        }
-
-        if max_age_secs > 0 {
-            let now = env.ledger().timestamp();
-            // saturating_sub avoids underflow if an attestation carries a
-            // timestamp ahead of the current ledger.
-            if now.saturating_sub(safety.attested_at) > max_age_secs {
-                return false;
-            }
-        }
-
-        true
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe(
+            Some(Self::safety_facts(&safety)),
+            now,
+            max_severity,
+            max_age_secs,
+        )
     }
 
     /// The mask-based fail-closed gate.
@@ -1047,19 +1013,17 @@ impl SafetyRegistry {
         let Some(safety) = Self::get_safety(env.clone(), asset) else {
             return false; // never attested: fail closed
         };
-
-        if safety.flags & forbidden_mask != 0 {
-            return false;
-        }
-
-        if max_age_secs > 0 {
-            let now = env.ledger().timestamp();
-            if now.saturating_sub(safety.attested_at) > max_age_secs {
-                return false;
-            }
-        }
-
-        true
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe_masked(
+            Some(Self::safety_facts(&safety)),
+            now,
+            forbidden_mask,
+            max_age_secs,
+        )
     }
 
     /// Reads the attestation written by a specific `attestor` for `asset`.
@@ -1080,23 +1044,23 @@ impl SafetyRegistry {
         None
     }
 
-    /// Evaluates quorum across a consumer-chosen set of `attestors` for `asset`.
+    /// The one place that decides who counts as responding in a quorum read.
     ///
-    /// Attestors are deduplicated before evaluation.
-    /// Returns:
-    /// - `Quorum::InvalidArguments` if threshold == 0, or threshold > deduplicated_attestors.len(), or deduplicated_attestors.len() > MAX_ATTESTORS (no attestor is read)
-    /// - `Quorum::Unavailable(responding_count)` if the arguments are valid but responding_count < threshold (including zero responders)
-    /// - `Quorum::Contested(responding_count)` if responding_count >= threshold, but responding attestors differ in severity or flags
-    /// - `Quorum::Met(Safety)` if responding_count >= threshold and responding attestors agree on severity and flags
-    pub fn quorum(
-        env: Env,
-        asset: Address,
-        attestors: Vec<Address>,
+    /// Deduplicates `attestors` (first occurrence wins, order preserved), rejects
+    /// the set with `None` when `threshold` is 0, exceeds the deduplicated size,
+    /// or the deduplicated size exceeds `MAX_ATTESTORS` (no storage is read in
+    /// that case), then keeps every attestation that is fresh: `max_age_secs == 0`
+    /// disables the age check. Returns the responding count and the responding
+    /// attestations in deduplicated-attestor order. `quorum` and
+    /// `is_safe_quorum` differ only in how they aggregate that list.
+    fn responding(
+        env: &Env,
+        asset: &Address,
+        attestors: &Vec<Address>,
         threshold: u32,
         max_age_secs: u64,
-    ) -> Quorum {
-        // Deduplicate attestors
-        let mut deduped = Vec::new(&env);
+    ) -> Option<(u32, Vec<Safety>)> {
+        let mut deduped = Vec::new(env);
         for a in attestors.iter() {
             let mut found = false;
             for d in deduped.iter() {
@@ -1112,11 +1076,43 @@ impl SafetyRegistry {
 
         let deduped_len = deduped.len();
         if threshold == 0 || threshold > deduped_len || deduped_len > MAX_ATTESTORS {
-            return Quorum::InvalidArguments;
+            return None;
         }
 
         let now = env.ledger().timestamp();
-        let mut responding_count = 0u32;
+        let mut responses = Vec::new(env);
+        for attestor in deduped.iter() {
+            if let Some(s) = Self::get_attestation(env.clone(), attestor, asset.clone()) {
+                if max_age_secs == 0 || now.saturating_sub(s.attested_at) <= max_age_secs {
+                    responses.push_back(s);
+                }
+            }
+        }
+
+        Some((responses.len(), responses))
+    }
+
+    /// Evaluates quorum across a consumer-chosen set of `attestors` for `asset`.
+    ///
+    /// Attestors are deduplicated before evaluation.
+    /// Returns:
+    /// - `Quorum::InvalidArguments` if threshold == 0, or threshold > deduplicated_attestors.len(), or deduplicated_attestors.len() > MAX_ATTESTORS (no attestor is read)
+    /// - `Quorum::Unavailable(responding_count)` if the arguments are valid but responding_count < threshold (including zero responders)
+    /// - `Quorum::Contested(responding_count)` if responding_count >= threshold, but responding attestors differ in severity or flags
+    /// - `Quorum::Met(Safety)` if responding_count >= threshold and responding attestors agree on severity and flags
+    pub fn quorum(
+        env: Env,
+        asset: Address,
+        attestors: Vec<Address>,
+        threshold: u32,
+        max_age_secs: u64,
+    ) -> Quorum {
+        let Some((responding_count, responses)) =
+            Self::responding(&env, &asset, &attestors, threshold, max_age_secs)
+        else {
+            return Quorum::InvalidArguments;
+        };
+
         let mut max_severity = 0u32;
         let mut union_flags = 0u32;
         let mut min_severity = u32::MAX;
@@ -1128,31 +1124,26 @@ impl SafetyRegistry {
         let mut preimage_version = 0u32;
         let mut all_agree = true;
 
-        for attestor in deduped.iter() {
-            if let Some(s) = Self::get_attestation(env.clone(), attestor, asset.clone()) {
-                if max_age_secs == 0 || now.saturating_sub(s.attested_at) <= max_age_secs {
-                    if responding_count == 0 {
-                        first_flags = s.flags;
-                        evidence_hash = s.evidence_hash.clone();
-                        preimage_version = s.preimage_version;
-                    } else if s.severity != max_severity || s.flags != first_flags {
-                        all_agree = false;
-                    }
+        for (i, s) in responses.iter().enumerate() {
+            if i == 0 {
+                first_flags = s.flags;
+                evidence_hash = s.evidence_hash.clone();
+                preimage_version = s.preimage_version;
+            } else if s.severity != max_severity || s.flags != first_flags {
+                all_agree = false;
+            }
 
-                    responding_count += 1;
-                    if s.severity > max_severity {
-                        max_severity = s.severity;
-                    }
-                    if s.severity < min_severity {
-                        min_severity = s.severity;
-                    }
-                    union_flags |= s.flags;
-                    if s.attested_at > latest_timestamp {
-                        latest_timestamp = s.attested_at;
-                        evidence_hash = s.evidence_hash.clone();
-                        preimage_version = s.preimage_version;
-                    }
-                }
+            if s.severity > max_severity {
+                max_severity = s.severity;
+            }
+            if s.severity < min_severity {
+                min_severity = s.severity;
+            }
+            union_flags |= s.flags;
+            if s.attested_at > latest_timestamp {
+                latest_timestamp = s.attested_at;
+                evidence_hash = s.evidence_hash.clone();
+                preimage_version = s.preimage_version;
             }
         }
 
@@ -1185,56 +1176,48 @@ impl SafetyRegistry {
         max_severity: u32,
         max_age_secs: u64,
     ) -> bool {
-        // Deduplicate attestors
-        let mut deduped = Vec::new(&env);
-        for a in attestors.iter() {
-            let mut found = false;
-            for d in deduped.iter() {
-                if a == d {
-                    found = true;
-                    break;
-                }
-            }
-            if !found {
-                deduped.push_back(a);
-            }
-        }
-
-        let deduped_len = deduped.len();
-        if threshold == 0 || threshold > deduped_len || deduped_len > MAX_ATTESTORS {
+        let Some((responding_count, responses)) =
+            Self::responding(&env, &asset, &attestors, threshold, max_age_secs)
+        else {
             return false;
-        }
+        };
 
-        let now = env.ledger().timestamp();
-        let mut responding_count = 0u32;
         let mut agg_severity = 0u32;
         let mut agg_flags = 0u32;
+        let mut latest_timestamp = 0u64;
 
-        for attestor in deduped.iter() {
-            if let Some(s) = Self::get_attestation(env.clone(), attestor, asset.clone()) {
-                if max_age_secs == 0 || now.saturating_sub(s.attested_at) <= max_age_secs {
-                    responding_count += 1;
-                    if s.severity > agg_severity {
-                        agg_severity = s.severity;
-                    }
-                    agg_flags |= s.flags;
-                }
+        for s in responses.iter() {
+            if s.severity > agg_severity {
+                agg_severity = s.severity;
+            }
+            agg_flags |= s.flags;
+            if s.attested_at > latest_timestamp {
+                latest_timestamp = s.attested_at;
             }
         }
 
-        if responding_count < threshold {
-            return false;
-        }
-
-        if agg_severity > max_severity {
-            return false;
-        }
-
-        if agg_flags & CONFISCATION_MASK != 0 && max_severity < SEVERITY_HIGH {
-            return false;
-        }
-
-        true
+        let aggregate = if responding_count == 0 {
+            None
+        } else {
+            Some(decision::SafetyFacts {
+                severity: agg_severity,
+                flags: agg_flags,
+                attested_at: latest_timestamp,
+            })
+        };
+        let now = if max_age_secs > 0 {
+            env.ledger().timestamp()
+        } else {
+            0
+        };
+        decision::is_safe_quorum(
+            responding_count,
+            threshold,
+            aggregate,
+            now,
+            max_severity,
+            max_age_secs,
+        )
     }
 }
 

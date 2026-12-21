@@ -3,6 +3,7 @@
 //
 //	assay-attester --config PATH --dry-run --once   scan, derive, print; never sign
 //	assay-attester --config PATH --watch            report issuer flag changes as they land
+//	assay-attester --config PATH --watch --state F  ... and resume across restarts from F
 //	assay-attester diff BASE HEAD                   compare two dry-run outputs (Markdown)
 //
 // There is no signing mode. Running without --dry-run or --watch is refused:
@@ -25,7 +26,6 @@ import (
 	"github.com/use-assay/assay/internal/attester"
 	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/mechanics"
-	"github.com/use-assay/assay/internal/scan"
 )
 
 // perAssetTimeout bounds one live scan, as `assay scan` does.
@@ -46,11 +46,8 @@ type deps struct {
 
 func main() {
 	d := deps{
-		stdout: os.Stdout,
-		stderr: os.Stderr,
-		liveScan: func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
-			return scan.New().Scan(ctx, a)
-		},
+		stdout:  os.Stdout,
+		stderr:  os.Stderr,
 		horizon: func(baseURL string) attester.HorizonReader { return horizon.New(baseURL) },
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -69,11 +66,12 @@ func run(ctx context.Context, args []string, d deps) int {
 	dryRun := fs.Bool("dry-run", false, "scan, derive and print per asset; never sign")
 	once := fs.Bool("once", false, "one pass, then exit (the unit a scheduler invokes)")
 	watch := fs.Bool("watch", false, "watch attested issuers and report authorization-flag changes (read-only)")
+	statePath := fs.String("state", "", "with --watch: file persisting each issuer's cursor and flags, so a restart replays what it missed")
 	if err := fs.Parse(args); err != nil {
 		return attester.ExitOperational
 	}
 
-	if err := checkModes(fs.NArg(), *configPath, *dryRun, *once, *watch); err != nil {
+	if err := checkModes(fs.NArg(), *configPath, *dryRun, *once, *watch, *statePath); err != nil {
 		_, _ = fmt.Fprintln(d.stderr, "assay-attester:", err)
 		return attester.ExitOperational
 	}
@@ -85,17 +83,19 @@ func run(ctx context.Context, args []string, d deps) int {
 	}
 
 	if *watch {
-		return runWatch(ctx, cfg, d)
+		return runWatch(ctx, cfg, *statePath, d)
 	}
 	return runDryRun(ctx, cfg, d)
 }
 
-func checkModes(nargs int, configPath string, dryRun, once, watch bool) error {
+func checkModes(nargs int, configPath string, dryRun, once, watch bool, statePath string) error {
 	switch {
 	case nargs != 0:
 		return fmt.Errorf("%w: unexpected arguments", errUsage)
 	case configPath == "":
 		return fmt.Errorf("%w: --config is required", errUsage)
+	case statePath != "" && !watch:
+		return fmt.Errorf("%w: --state only applies to --watch", errUsage)
 	case watch && (dryRun || once):
 		return fmt.Errorf("%w: --watch runs on its own; it cannot be combined with --dry-run or --once", errUsage)
 	case watch:
@@ -112,6 +112,13 @@ func runDryRun(ctx context.Context, cfg *attester.Config, d deps) int {
 	scanFn := d.liveScan
 	if cfg.FixturesDir != "" {
 		scanFn = attester.FixtureScan(cfg)
+	} else if scanFn == nil {
+		sc, err := cfg.LiveScanner()
+		if err != nil {
+			_, _ = fmt.Fprintln(d.stderr, "assay-attester:", err)
+			return attester.ExitOperational
+		}
+		scanFn = sc.Scan
 	}
 	bounded := func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
 		ctx, cancel := context.WithTimeout(ctx, perAssetTimeout)
@@ -126,26 +133,45 @@ func runDryRun(ctx context.Context, cfg *attester.Config, d deps) int {
 	return attester.ExitCode(results)
 }
 
-func runWatch(ctx context.Context, cfg *attester.Config, d deps) int {
+func runWatch(ctx context.Context, cfg *attester.Config, statePath string, d deps) int {
 	log := slog.New(slog.NewJSONHandler(d.stdout, nil))
 	baseURL := cfg.HorizonURL
 	if baseURL == "" {
 		baseURL = horizon.DefaultURL
 	}
 	w := attester.NewWatcher(cfg, d.horizon(baseURL))
+	if statePath != "" {
+		w.SetStatePath(statePath)
+	}
 	if err := w.Init(ctx); err != nil {
 		_, _ = fmt.Fprintln(d.stderr, "assay-attester:", err)
 		return attester.ExitOperational
 	}
-	log.Info("watching attested issuers", "horizon", baseURL, "interval", cfg.Interval().String(), "assets", len(cfg.Assets))
+	log.Info("watching attested issuers", "horizon", baseURL, "interval", cfg.Interval().String(), "assets", len(cfg.Assets), "state", statePath)
 
-	err := w.Run(ctx, cfg.Interval(),
+	err := w.RunEvents(ctx, cfg.Interval(),
 		func(t attester.FlagTransition) {
 			log.Warn("capability transition",
 				"issuer", t.Issuer, "assets", t.Assets,
 				"added", t.Added, "removed", t.Removed,
 				"from", t.From, "to", t.To,
 				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
+		},
+		func(t attester.HomeDomainTransition) {
+			log.Warn("home domain transition",
+				"issuer", t.Issuer, "assets", t.Assets,
+				"from", t.From, "to", t.To,
+				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
+		},
+		// Reported only: a power being used changes no flag and no severity
+		// (docs/attester.md, "Powers exercised").
+		func(e attester.PowerExercised) {
+			log.Warn("power exercised",
+				"issuer", e.Issuer, "assets", e.Assets,
+				"power", e.Power, "operation", e.Operation,
+				"asset", e.Asset, "account", e.Account, "balance_id", e.BalanceID,
+				"amount", e.Amount, "authorization", e.Authorization,
+				"operation_id", e.OperationID, "transaction_hash", e.TxHash, "at", e.At)
 		},
 		func(err error) { log.Error("poll failed", "error", err.Error()) },
 	)

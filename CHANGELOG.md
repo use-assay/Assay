@@ -64,6 +64,11 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ### safety-registry
 
+- **2026-11-23 — error variants declared in ascending order.** `NotAttested`
+  (5) and `NoPendingAdmin` (6) were declared out of order; they are now
+  reordered to ascending numeric order so the next variant is harder to
+  misnumber. No value changed, and the ABI pin test is untouched
+  ([#354](https://github.com/use-assay/Assay/issues/354)).
 - **2026-11-21 — `INTERFACE_VERSION` 3 → 4: `Quorum::InvalidArguments`.**
   `quorum` returned `Unavailable(0)` for `threshold == 0`, a threshold above
   the deduplicated set, or a set above `MAX_ATTESTORS`, so a miscalibrated
@@ -123,6 +128,106 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
   [Deployments](#deployments-stellar-testnet) for the redeploy.
 
 ## CLI and HTTP API
+
+- **2026-12-21 — Batch scans, holder exposure, text output, and command
+  organization.** `POST /api/v1/scan/batch` scans up to 50 assets with bounded
+  concurrency and independent per-item errors. `assay scan` gains `-holder`
+  for holder-specific trustline exposure and `-format text` for a concise
+  human-readable summary. The command implementations are split into
+  per-command files without behavior changes (#755, #758, #759, #760).
+
+- **2026-12-20 — Attester env/flag parity, history retention, and mechanics/reputation fixes.** `assay-attester` supports `-horizon-url`, `-contract-id`, `-signer-secret`, and `ASSAY_ATTESTER_*` environment variables with CLI flags taking precedence (#740). `internal/history` enforces retention limits on `history.Store` (#741). `internal/mechanics` and `internal/scan` fix reputation `not_applicable` handling when home domain is missing and align testnet reputation checks (#742, #743).
+
+- **2026-12-19 — Serve rate limiter flags, restricted trustline distribution,
+  and release binary `govulncheck`.** `assay serve` accepts `-scan-rate`,
+  `-scan-burst`, `-exposure-rate` and `-exposure-burst` (plus matching
+  `ASSAY_*` environment variables), keeping `/api/v1/scan` rate limiting off by
+  default and logging `scan_limit` and `exposure_limit` at startup (#724).
+  `internal/horizon` decodes `accounts.authorized_to_maintain_liabilities` and
+  `balances.{authorized,authorized_to_maintain_liabilities,unauthorized}` into
+  `AssetStat`, and reports expose restricted holder counts and balances under
+  `distribution` without altering severity or `evidence_hash` preimages (#766).
+  The release workflow runs `govulncheck -mode=binary` on every built artifact
+  before publishing (#808), and `cmd/assay` adds coverage for `verify-preimage`,
+  `scanAll` and `runScheduledObservation` (#727).
+
+- **2026-12-19 — Scan and registry networks.** `verify` separates
+  `-scan-network` from `-registry-network`. Registry commands accept the
+  old `ASSAY_NETWORK` for one release with a warning (#746). Scans support
+  private Horizon passphrases (#747). Reports explain skipped SAC admin
+  reads in `sources` (#744).
+
+- **2026-12-18 — `assay doctor`, startup monitor, changelog gate, one Go
+  version source.** `assay doctor` resolves the effective network, Horizon,
+  Soroban RPC and StellarExpert settings from flags and environment, probes
+  each endpoint with a short timeout, compares network passphrases, and prints
+  one line per check with a fix hint; it exits non-zero when a check fails.
+  `make doctor` checks the local toolchain against the versions the repo pins.
+  A scheduled monitor opens or updates one tracking issue when a required
+  workflow shows `startup_failure` on recent pull request runs. A CI check
+  requires a `CHANGELOG.md` entry when `cmd/assay/main.go`, `openapi.yaml`,
+  `internal/mechanics/mechanics.go` or `internal/api/api.go` changes; the
+  documented `skip-changelog` label opts out. `go.mod` is the single source of
+  the Go patch version: CI derives its attest-reproducibility matrix with
+  `scripts/go-version.sh`, and a test fails when another file repeats the
+  patch version
+  ([#778](https://github.com/use-assay/Assay/issues/778),
+  [#781](https://github.com/use-assay/Assay/issues/781),
+  [#784](https://github.com/use-assay/Assay/issues/784),
+  [#811](https://github.com/use-assay/Assay/issues/811)).
+- **2026-12-18 — asset cache, observe formats, scheduler state.** StellarExpert
+  asset metadata is cached for 20 s by network, code and issuer, with a
+  1024-entry bound (`-cache-asset-ttl`); `-observe` accepts `attested.json` as
+  well as plain-text asset lists; `/readyz` and `/metrics` expose scheduled
+  observation state and failures
+  ([#770](https://github.com/use-assay/Assay/issues/770)–[#773](https://github.com/use-assay/Assay/issues/773)).
+- **2026-12-18 — UI in French and Spanish.** The web UI at `/` reads every
+  string from a per-language catalog (`en`, `fr`, `es`) that follows the
+  translated glossaries in `docs/i18n/`. It picks the language from `?lang=`,
+  then the browser's languages, and a switcher persists the choice in
+  `?lang=`. API values (severity, accountability, state) are unchanged and
+  untranslated, and so is the JSON API
+  ([#620](https://github.com/use-assay/Assay/issues/620)).
+- **2026-12-17 — contract holders.** `holder=` on `GET /api/v1/scan` accepts
+  a `C…` contract. Its balance entry in the asset's Stellar Asset Contract is
+  read over Stellar RPC and reported with the trustline reasoning, attributed
+  to `soroban-rpc/sac-balance`, without changing severity
+  ([#619](https://github.com/use-assay/Assay/issues/619)).
+- **2026-12-17 — powers exercised.** `assay-attester --watch` logs a
+  `power exercised` line when an attested issuer claws back a balance or
+  revokes a holder's authorization. Reported only; severity is unaffected
+  ([#617](https://github.com/use-assay/Assay/issues/617)).
+- **2026-12-17 — concurrent exposure pages.** `GET /api/v1/exposure` scans a
+  page's assets four at a time. Page order is unchanged, and on the page
+  deadline the page returns the completed prefix with `next_cursor` at the
+  first unfinished asset ([#614](https://github.com/use-assay/Assay/issues/614)).
+- **2026-12-17 — freshness from the oldest input.** A report's age is measured
+  from its oldest evidence `retrieved_at`, not from `scanned_at`, so a cached
+  answer ages the verdict. `stale_reason` names the input that set the age
+  ([#613](https://github.com/use-assay/Assay/issues/613)).
+- **2026-12-16 — testnet scanning.** `scan`, `attestation`, `history` and
+  `serve` take `-network pubnet|testnet`, and `serve` also reads
+  `ASSAY_NETWORK`. A testnet Horizon URL now selects testnet by itself; before,
+  every such scan was refused because the network stayed pubnet. A testnet scan
+  now reads StellarExpert's testnet asset metadata rather than pubnet's, and a
+  fractional `rating.average` no longer makes that source unreadable.
+- **2026-11-20 — container image, version metadata, cache headers.** The
+  repository gains a static, non-root container image with a built-in
+  `/healthz` probe and a `/data` history volume; `GET /api/v1/meta` reports the
+  report schema and route version the embedded UI checks before rendering;
+  dynamic responses are `Cache-Control: no-store` and a scan carries
+  `X-Assay-Oldest-Evidence-Age`; `assay healthcheck` probes a running server
+  ([#430](https://github.com/use-assay/Assay/issues/430)–[#433](https://github.com/use-assay/Assay/issues/433)).
+- **2026-11-23 — the SAC admin is reported as evidence; mutability reads
+  signers.** A scan now reads the asset's Stellar Asset Contract admin over
+  Soroban RPC (`ASSAY_SAC_ADMIN_RPC_URL`; testnet has a default, pubnet does
+  not) and the capability finding states it when it has moved off the issuer,
+  without changing severity or the hash of an asset whose admin did not move.
+  The mutability finding gains a fourth state, locked-by-signers: master key
+  weight 0, no other signer, and a non-zero medium threshold. It never sets
+  the `auth_immutable` bit and never moves severity
+  ([#356](https://github.com/use-assay/Assay/issues/356),
+  [#359](https://github.com/use-assay/Assay/issues/359)).
 
 - **2026-11-21 — bounded history pages, a global store bound, and typed
   de-escalation.** `/api/v1/history` takes `limit`/`before` and returns

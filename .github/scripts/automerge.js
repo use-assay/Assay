@@ -5,8 +5,10 @@
 //
 // A PR is merged when GitHub itself reports it mergeable (no conflicts and
 // every ruleset requirement met), the malware scan has passed, and no reviewer
-// has requested changes. The bot adds no rules of its own about PR
-// descriptions, checklists, review threads or which paths a PR touches.
+// has requested changes. A PR that touches `.github/` or `scripts/` also needs
+// an approving review from a maintainer on its current head commit (see
+// MAINTAINER_PATHS). The bot adds no rules of its own about PR descriptions,
+// checklists or review threads.
 //
 // For every open PR it decides one of:
 //   MERGE   mergeable and nothing above objects -> squash-merge
@@ -43,6 +45,19 @@ const MERGEABLE_STATES = ['clean', 'unstable', 'has_hooks'];
 // CI runs these straight out of the PR checkout, so a PR that edits them could
 // run different code than the repo's. Don't approve a run for such a PR.
 const UNSAFE_TO_AUTO_APPROVE = ['.github/', 'scripts/'];
+
+// Workflows run with repository secrets and write tokens, and the release and
+// attestation jobs run what these directories say. A green CI run proves
+// nothing about such a change (the PR may have changed the CI), so the bot
+// merges it only once a maintainer has approved the exact commit it merges.
+const MAINTAINER_PATHS = ['.github/', 'scripts/'];
+
+// Who counts as a maintainer: a reviewer whose role on this repository is
+// admin or maintain, read live from GitHub rather than listed here, so the
+// list cannot drift from the repository's settings. `write` is not enough:
+// it is the role contributors are commonly given, and those are the people
+// this rule exists to put a second pair of eyes behind.
+const MAINTAINER_ROLES = ['admin', 'maintain'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -184,7 +199,7 @@ async function handle({ github, core, owner, repo, defaultBranch, listed, refusa
       core.warning(`#${n}: merge failed: ${err.message}`);
       ev.holds.push({
         title: 'The bot could not complete the merge',
-        detail: `GitHub refused: \`${err.message}\`. A maintainer needs to look; nothing is required from you unless this says otherwise.`,
+        detail: `${ev.attemptedDespite ? `GitHub reported this PR as \`${ev.attemptedDespite}\` to the bot, so the merge was attempted anyway. ` : ''}GitHub refused: \`${err.message}\`. A maintainer needs to look; nothing is required from you unless this says otherwise.`,
       });
       await upsertComment({ github, owner, repo, n, act, body: render(pr, ev, 'HOLD') });
     }
@@ -285,6 +300,8 @@ async function evaluate({ github, core, owner, repo, defaultBranch, pr, refusals
   const reviews = await github.paginate(github.rest.pulls.listReviews, {
     owner, repo, pull_number: n, per_page: 100,
   });
+  const guarded = (await changedPaths(github, owner, repo, n))
+    .filter((f) => MAINTAINER_PATHS.some((p) => f.startsWith(p)));
   const latest = new Map(); // reviewer -> their latest decisive review
   for (const r of reviews) {
     if (r.user && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) latest.set(r.user.login, r);
@@ -297,9 +314,23 @@ async function evaluate({ github, core, owner, repo, defaultBranch, pr, refusals
       });
     }
   }
+  if (guarded.length > 0 && !(await maintainerApproved({ github, core, owner, repo, pr, latest }))) {
+    const shown = [...new Set(guarded)].slice(0, 10);
+    holds.push({
+      title: 'A maintainer must approve changes to workflows and scripts',
+      detail: `It changes ${shown.map((f) => `\`${f}\``).join(', ')}${guarded.length > shown.length ? ' and more' : ''}, ` +
+        'which run with repository secrets in CI and releases, so the bot merges it only after a maintainer ' +
+        `(admin or maintain role) approves commit \`${pr.head.sha.slice(0, 7)}\`. An approval of an earlier commit does not count. Nothing is required from you.`,
+    });
+  }
 
-  // GitHub's own verdict is the final word. By now every cause we can explain
-  // has been listed; this catches anything else a ruleset is enforcing.
+  // By now every cause we can explain has been listed. `mergeable_state` is
+  // computed per viewer: this token cannot bypass rules an admin can, so it
+  // can read `blocked` for a PR an admin sees as `clean` even with every
+  // required check green. So `blocked` is not trusted as a verdict. The merge
+  // is attempted instead; the ruleset enforces its rules server-side and the
+  // refusal, if any, names the reason (see the catch in handle()).
+  let attemptedDespite = null;
   const explained = security.length + blockers.length + holds.length + pending.length > 0;
   if (!explained && !MERGEABLE_STATES.includes(pr.mergeable_state)) {
     if (pr.mergeable_state === 'unknown') {
@@ -310,14 +341,30 @@ async function evaluate({ github, core, owner, repo, defaultBranch, pr, refusals
         detail: `Update it (\`git fetch upstream && git rebase upstream/${defaultBranch}\`, or use "Update branch") and push.`,
       });
     } else {
-      holds.push({
-        title: `GitHub reports this PR as \`${pr.mergeable_state}\``,
-        detail: 'A repository rule the bot cannot see through is blocking the merge. A maintainer needs to look; nothing is required from you unless a reviewer asks.',
-      });
+      attemptedDespite = pr.mergeable_state;
     }
   }
 
-  return { security, blockers, holds, pending };
+  return { security, blockers, holds, pending, attemptedDespite };
+}
+
+// True when a reviewer whose latest decisive review approves the PR's current
+// head commit holds a maintainer role. Fails closed: a role that cannot be
+// read is not a maintainer.
+async function maintainerApproved({ github, core, owner, repo, pr, latest }) {
+  for (const [login, r] of latest) {
+    if (r.state !== 'APPROVED' || r.commit_id !== pr.head.sha) continue;
+    if (login === pr.user.login) continue; // GitHub refuses self-approval; never trust one
+    try {
+      const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: login });
+      const role = data.role_name || data.permission;
+      if (MAINTAINER_ROLES.includes(role)) return true;
+      core.info(`#${pr.number}: approval by @${login} (role ${role}) is not a maintainer approval`);
+    } catch (err) {
+      core.warning(`#${pr.number}: could not read @${login}'s role (${err.message}); not counting the approval`);
+    }
+  }
+  return false;
 }
 
 // ----------------------------------------------------------------- comments

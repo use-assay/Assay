@@ -1,0 +1,8 @@
+{
+  "_comment": "Live getLedgerEntries response from https://soroban-testnet.stellar.org, captured 2026-12-17, for the balance entry of contract CAYBMZYJCOMMOHOGOGBK7ANIKF3JPZAL4D7SWAPVPHC4WBMOUT5DJN5B in the testnet USDC SAC. The key was built by LedgerKeyForSACBalance and the RPC echoed it byte for byte. Holder found via StellarExpert's testnet holder list for the asset.",
+  "network": "Test SDF Network ; September 2015",
+  "asset": "USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "holder": "CAYBMZYJCOMMOHOGOGBK7ANIKF3JPZAL4D7SWAPVPHC4WBMOUT5DJN5B",
+  "response": {"jsonrpc":"2.0","id":1,"result":{"entries":[{"key":"AAAABgAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQAAABAAAAABAAAAAgAAAA8AAAAHQmFsYW5jZQAAAAASAAAAATAWZwkTmMcdxnGCr4GoUXaX5Avg/ysB9XnFywWOpPo0AAAAAQ==","xdr":"AAAABgAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAQAAAAAQAAAAIAAAAPAAAAB0JhbGFuY2UAAAAAEgAAAAEwFmcJE5jHHcZxgq+BqFF2l+QL4P8rAfV5xcsFjqT6NAAAAAEAAAARAAAAAQAAAAMAAAAPAAAABmFtb3VudAAAAAAACgAAAAAAAAAAAAAQEJZr5hIAAAAPAAAACmF1dGhvcml6ZWQAAAAAAAAAAAABAAAADwAAAAhjbGF3YmFjawAAAAAAAAAA","lastModifiedLedgerSeq":6304071,"liveUntilLedgerSeq":6816931,"extXdr":"AAAAAA=="}],"latestLedger":6305229}}
+}

@@ -251,3 +251,90 @@ func TestParseProvenanceStripsAnnotations(t *testing.T) {
 		t.Errorf("HTTP annotation not stripped: %q", srcs[1].URL)
 	}
 }
+
+// TestApplyWritesChangesAndUpdatesMetadata covers fixtures.Apply directly:
+// the write half of Refresh, used by callers that inspect changes before
+// committing them (#729).
+func TestApplyWritesChangesAndUpdatesMetadata(t *testing.T) {
+	oldAsset := "{\n  \"asset_code\": \"AQUA\",\n  \"flags\": {\n    \"auth_revocable\": false\n  }\n}\n"
+	oldDirectory := "{\"address\":\"GABC\",\"name\":\"Old\"}\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/assets"):
+			_, _ = w.Write([]byte(`{"flags":{"auth_revocable":true},"asset_code":"AQUA"}`))
+		default:
+			_, _ = w.Write([]byte(`{"name":"Old","address":"GABC"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	root := stagingRoot(t, srv.URL, oldAsset, oldDirectory)
+	r := &fixtures.Refresher{Client: srv.Client(), Now: fixedNow}
+
+	// Preview first: nothing is written until Apply is called.
+	res, err := r.Refresh(context.Background(), root, "demo-subject", false)
+	if err != nil {
+		t.Fatalf("Refresh preview: %v", err)
+	}
+	if len(res.Changed) != 1 {
+		t.Fatalf("expected one change, got %+v", res.Changed)
+	}
+	before, err := os.ReadFile(filepath.Join(root, "demo-subject", "asset.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != oldAsset {
+		t.Fatalf("preview wrote the fixture:\n%s", before)
+	}
+
+	if err := r.Apply(root, "demo-subject", res.Changed); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	after, err := os.ReadFile(filepath.Join(root, "demo-subject", "asset.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(after), `"auth_revocable": true`) {
+		t.Fatalf("Apply did not write the change:\n%s", after)
+	}
+	prov, err := os.ReadFile(filepath.Join(root, "PROVENANCE.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prov), "(captured "+refreshed+")") {
+		t.Fatalf("Apply did not refresh the provenance date:\n%s", prov)
+	}
+	manifest, err := os.ReadFile(filepath.Join(root, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), `"capture_date": "`+refreshed+`"`) {
+		t.Fatalf("Apply did not refresh the manifest date:\n%s", manifest)
+	}
+}
+
+// TestApplyCreatesNestedDirectories verifies Apply creates the parent
+// directories of a new fixture file (#729).
+func TestApplyCreatesNestedDirectories(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "PROVENANCE.md"), "# Fixture provenance\n\n| file | source URL |\n| --- | --- |\n")
+	writeFile(t, filepath.Join(root, "manifest.json"), demoManifest)
+
+	r := &fixtures.Refresher{Now: fixedNow}
+	changes := []fixtures.Change{{
+		File: "demo-subject/nested/deep/new.json",
+		New:  []byte("{\n  \"ok\": true\n}\n"),
+	}}
+	if err := r.Apply(root, "demo-subject", changes); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "demo-subject", "nested", "deep", "new.json"))
+	if err != nil {
+		t.Fatalf("nested file not written: %v", err)
+	}
+	if string(got) != "{\n  \"ok\": true\n}\n" {
+		t.Fatalf("nested file content = %q", got)
+	}
+}

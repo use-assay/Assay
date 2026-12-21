@@ -33,6 +33,17 @@ body:
       placeholder: USDZ-GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR
     validations:
       required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      description: Which network did the scan read? A bug report without the network cannot be reproduced.
+      options:
+        - pubnet
+        - testnet
+        - other
+    validations:
+      required: true
   - type: textarea
     id: observed
     attributes:
@@ -73,10 +84,10 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version or commit
-      description: "`assay version`, the commit you built, or the URL of the API response."
+      label: Assay version
+      description: "The `assay version` output, the commit you built, or the URL of the API response."
     validations:
-      required: false
+      required: true
   - type: checkboxes
     id: verbatim
     attributes:

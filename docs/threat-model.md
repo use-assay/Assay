@@ -23,6 +23,17 @@ refused — is the only failure that puts funds at risk. A claim that is **too
 severe** refuses a good asset: bad, but it fails closed, and the holder keeps
 their money.
 
+The fail-closed decision predicates are also proved with Kani under
+`assay-contracts/verification/kani.rs` (run by `.github/workflows/kani.yml`).
+The harnesses include the same pure decision modules the contract and
+`assay_gate::check_policy` call (`contracts/safety-registry/src/decision.rs`
+and `crates/assay-gate/src/decision.rs`) and quantify over all `u32` and `u64`
+inputs within the function bounds: absence, staleness (when `max_age_secs > 0`),
+forbidden bits, severity ceilings, clawback below high, quorum thresholds and
+freshness all refuse admission, and saturating age arithmetic cannot wrap into
+admission. `max_age_secs == 0` disables freshness in the registry, matching
+its deployed interface; `check_policy` treats zero as a zero-second window.
+
 Almost every verdict below follows from that asymmetry. Denial of service is
 accepted throughout, as long as it is visible. The two things this document
 will not accept are an admission and a silent wrong-in-the-dangerous-direction.
@@ -308,7 +319,7 @@ The `revoke` event is what lets an indexer notice.
 transaction resource limits and measured rather than guessed; a longer vector
 returns `BatchTooLarge` and writes nothing rather than truncating. The binding
 limit is the transaction's contract-event budget, not its fee
-([contract-interface.md](contract-interface.md#the-cap-and-why-it-is-50)).
+([contract-interface.md](contract-interface.md#the-cap-and-why-it-is-30)).
 A caller cannot make one call cost unbounded work, and cannot half-apply a batch
 to leave an inconsistent view.
 
@@ -351,6 +362,23 @@ to a fresh key, re-attest legitimate assets, redeploy the gate, and mark the
 compromised contract superseded in [deployment.md](deployment.md). A planned
 handshake rotation is for healthy keys, not for active compromise.
 
+### Accountability classes
+
+#### 15. Lapsed issuer `home_domain` re-registered and claims the asset
+
+**Verdict: accepted risk, partly detectable.** Accountability `verified` reads
+the `stellar.toml` served at the issuer's advertised `home_domain`. If that
+domain lapses, a new registrant can serve a toml that claims the same asset
+account, and a later scan would attribute the document to the wrong party.
+The account flags still come from Horizon and cannot be forged, but the
+`sep1-domain` and accountability evidence would describe the new holder. The
+measurement in [issuer-domain-lapse.md](issuer-domain-lapse.md) found 4 of 10
+sampled domains without a live toml (2 of 8 excluding synthetic fixtures), and
+0 in RDAP pending-delete/hold status on 2026-12-17. Proposed mitigation:
+surface RDAP domain age/status as non-verdict evidence and keep prior failures
+in history; consumers that need stronger assurance should not treat
+`verified` as proof of domain ownership.
+
 ### Out of scope
 
 | Attack | Why it is out of scope |
@@ -363,7 +391,7 @@ handshake rotation is for healthy keys, not for active compromise.
 | Testnet resets | Testnet is periodically reset and removes all state. Recorded in [deployment.md](deployment.md) |
 | MEV, front-running, or order flow around a gated action | The gate answers "is this asset safe to hold"; it says nothing about the terms of the trade that follows |
 | Reputation data accuracy | Consumed and attributed, not curated. Report it upstream |
-| Denial of service against Assay's own HTTP API | Pre-1.0 and not deployed as a service. Missing timeouts or unbounded reads in the fetch layer *are* in scope ([SECURITY.md](../SECURITY.md)) |
+| Denial of service against Assay's own HTTP API | Pre-1.0 and not deployed as a service; [public-instance.md](public-instance.md) records the decision not to host one. Missing timeouts or unbounded reads in the fetch layer *are* in scope ([SECURITY.md](../SECURITY.md)). Hosting a public instance would move API DoS in scope |
 
 ## Trust assumptions a reader should check
 

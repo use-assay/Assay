@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/use-assay/assay/internal/horizon"
@@ -20,17 +22,22 @@ const (
 	defaultExposureLimit = 10
 	maxExposureLimit     = 50
 
-	// exposureTimeout bounds one page. It is deliberately larger than the
-	// single-scan timeout: a page is many scans sharing one cache, but it
-	// must still end, or one slow upstream would hold the request open.
-	exposureTimeout = 90 * time.Second
-
 	// defaultExposureBurst and defaultExposureRate are the rate limit applied
 	// to exposure when the server is built without its own limiter. The burst
 	// lets a wallet render its first page immediately; the refill lets it
 	// walk the rest without tripping the limit.
-	defaultExposureBurst = 5
-	defaultExposureRate  = 1 // token per second
+	DefaultExposureBurst = 5
+	DefaultExposureRate  = 1 // token per second
+
+	defaultExposureBurst = DefaultExposureBurst
+	defaultExposureRate  = DefaultExposureRate
+
+	// DefaultExposureConcurrency is how many of a page's assets are scanned at
+	// once when Server.ExposureConcurrency is unset. It is a per-request bound:
+	// the per-client rate limit still decides how many requests run, so the
+	// most one client can put on the upstreams at a time is this many scans
+	// per admitted request.
+	DefaultExposureConcurrency = 4
 )
 
 // exposureResponse is the body of GET /api/v1/exposure.
@@ -57,10 +64,10 @@ type exposureResponse struct {
 	// empty page rather than an error, so a caller that raced ahead by one
 	// still terminates.
 	NextCursor *int            `json:"next_cursor,omitempty"`
-	Assets     []exposureAsset `json:"assets"`
+	Assets     []ExposureAsset `json:"assets"`
 }
 
-// exposureAsset is one asset on the page: the asset, its issuer-level
+// ExposureAsset is one asset on the page: the asset, its issuer-level
 // severity, and the holder-trustline finding that answers "can the issuer act
 // against my balance in this asset".
 //
@@ -68,7 +75,7 @@ type exposureResponse struct {
 // whose source did not answer says nothing about the others on the page, and
 // nothing on this page may be read as a green light for an asset marked
 // undetermined.
-type exposureAsset struct {
+type ExposureAsset struct {
 	Asset    mechanics.Asset    `json:"asset"`
 	Severity mechanics.Severity `json:"severity"`
 	// Undetermined marks an asset whose answer is incomplete — either the
@@ -86,6 +93,29 @@ type exposureAsset struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// ExposureFromReport shapes a successful holder scan as the per-asset answer
+// the exposure endpoint returns. The CLI uses it so its holder section has
+// exactly the same JSON fields and trustline finding semantics.
+func ExposureFromReport(report *mechanics.Report) ExposureAsset {
+	entry := ExposureAsset{
+		Asset:              report.Asset,
+		Severity:           report.Severity,
+		Undetermined:       report.Undetermined,
+		UndeterminedChecks: report.UndeterminedChecks,
+	}
+	if entry.UndeterminedChecks == nil {
+		entry.UndeterminedChecks = []string{}
+	}
+	for i := range report.Findings {
+		if report.Findings[i].Check == "trustline" {
+			f := report.Findings[i]
+			entry.Finding = &f
+			break
+		}
+	}
+	return entry
+}
+
 // handleExposure serves the holder-trustline finding and issuer severity for
 // every asset in a page of an account's trustlines.
 //
@@ -100,7 +130,12 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apiErr(codeMissingParam, "missing ?account=G... address"))
 		return
 	}
-	if err := scan.ValidateHolder(account); err != nil {
+	// A muxed (M…) holder names a virtual sub-account of a ledger account, so
+	// the listing is read from the base G… account it resolves to (SEP-23).
+	// ScanWithHolder below receives the original address, so each asset's
+	// trustline evidence still records the resolution.
+	baseAccount, _, _, err := scan.ParseHolder(account)
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, apiErr(codeInvalidHolder, err.Error()))
 		return
 	}
@@ -130,10 +165,14 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 		cursor = n
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), exposureTimeout)
+	timeout := s.ExposureTimeout
+	if timeout <= 0 {
+		timeout = DefaultExposureTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	trustlines, err := s.Scanner.Horizon.Trustlines(ctx, account)
+	trustlines, err := s.Scanner.Horizon.Trustlines(ctx, baseAccount)
 	if err != nil {
 		if errors.Is(err, horizon.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, apiErr(codeAccountNotFound, "account not found on the ledger"))
@@ -157,22 +196,14 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 		Account: account,
 		Total:   len(trustlines),
 		Limit:   limit,
-		Assets:  []exposureAsset{},
+		Assets:  []ExposureAsset{},
 	}
 
-	for i := start; i < end; i++ {
-		if ctx.Err() != nil {
-			// The page deadline expired mid-page. The assets already
-			// scanned are returned; the rest are the next page, at the
-			// cursor where they would have been. Stopping here keeps every
-			// entry on the page computed rather than padding it with
-			// answers that were never made.
-			next := i
-			resp.NextCursor = &next
-			break
-		}
-		entry := s.exposureFor(ctx, account, trustlines[i])
-		resp.Assets = append(resp.Assets, entry)
+	entries, next := s.scanExposurePage(ctx, account, trustlines[start:end])
+	resp.Assets = append(resp.Assets, entries...)
+	if next < end-start {
+		resume := start + next
+		resp.NextCursor = &resume
 	}
 	resp.Count = len(resp.Assets)
 	if end < len(trustlines) && resp.NextCursor == nil {
@@ -183,13 +214,88 @@ func (s *Server) handleExposure(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// exposureResult is one slot of a page: the entry, whether its scan was
+// started at all, and whether it finished before the page deadline.
+type exposureResult struct {
+	entry    ExposureAsset
+	started  bool
+	finished bool
+}
+
+// scanExposurePage scans a page of trustlines with bounded concurrency and
+// returns the entries to serve, in page order, and the page-relative index of
+// the first trustline not served (len(trustlines) when every one was).
+//
+// Workers take trustlines in ascending order and write each result into its
+// own index, so the page order is the trustline order whatever order the
+// scans finish in, and a failed scan only marks its own slot.
+//
+// On the page deadline the answer is the longest prefix of scans that
+// finished in time, and the returned index is the first that did not, so
+// next_cursor resumes exactly where the served answers stop. Scans that
+// finished after that point are discarded rather than served out of order;
+// their upstream answers are in the scanner's cache for the next page. The
+// one exception keeps pagination moving: if not even the first asset
+// finished, the scan cut short by the deadline is served marked as it came
+// back (undetermined, with its reason), and the cursor moves past it, so a
+// caller is never stuck re-requesting an asset that cannot be answered within
+// one page deadline. That is the behavior the sequential loop always had.
+func (s *Server) scanExposurePage(ctx context.Context, account string, trustlines []horizon.TrustlineBalance) ([]ExposureAsset, int) {
+	n := len(trustlines)
+	results := make([]exposureResult, n)
+
+	workers := s.ExposureConcurrency
+	if workers <= 0 {
+		workers = DefaultExposureConcurrency
+	}
+	if workers > n {
+		workers = n
+	}
+
+	var nextIdx atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				// A worker stops taking work once the deadline has passed:
+				// nothing started now could finish in time.
+				if ctx.Err() != nil {
+					return
+				}
+				i := int(nextIdx.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				entry := s.exposureFor(ctx, account, trustlines[i])
+				results[i] = exposureResult{entry: entry, started: true, finished: ctx.Err() == nil}
+			}
+		}()
+	}
+	wg.Wait()
+
+	entries := make([]ExposureAsset, 0, n)
+	for i, r := range results {
+		if r.finished {
+			entries = append(entries, r.entry)
+			continue
+		}
+		if i == 0 && r.started {
+			return append(entries, r.entry), 1
+		}
+		return entries, i
+	}
+	return entries, n
+}
+
 // exposureFor scans one held asset with the account as holder and shapes the
 // per-asset answer. A scan error becomes an undetermined entry with the error
 // as its reason — the asset is held, so silence would read as absence of a
 // finding, and absence of a finding is exactly what must not be inferred.
-func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.TrustlineBalance) exposureAsset {
+func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.TrustlineBalance) ExposureAsset {
 	asset := mechanics.Asset{Code: tl.AssetCode, Issuer: tl.AssetIssuer}
-	entry := exposureAsset{
+	entry := ExposureAsset{
 		Asset:              asset,
 		Severity:           mechanics.Unevaluated,
 		UndeterminedChecks: []string{},
@@ -202,20 +308,7 @@ func (s *Server) exposureFor(ctx context.Context, account string, tl horizon.Tru
 		return entry
 	}
 
-	entry.Severity = report.Severity
-	entry.Undetermined = report.Undetermined
-	entry.UndeterminedChecks = report.UndeterminedChecks
-	if entry.UndeterminedChecks == nil {
-		entry.UndeterminedChecks = []string{}
-	}
-	for i := range report.Findings {
-		if report.Findings[i].Check == "trustline" {
-			f := report.Findings[i]
-			entry.Finding = &f
-			break
-		}
-	}
-	return entry
+	return ExposureFromReport(report)
 }
 
 // withExposureLimit wraps the exposure handler in the server's rate limit.

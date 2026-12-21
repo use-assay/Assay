@@ -101,7 +101,7 @@
     ]
   ],
   "ledger": {
-    "protocol_version": 28,
+    "protocol_version": 29,
     "sequence_number": 0,
     "timestamp": 2000,
     "network_id": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -346,10 +346,26 @@
                 },
                 {
                   "key": {
+                    "symbol": "evidence_hash"
+                  },
+                  "val": {
+                    "bytes": "0707070707070707070707070707070707070707070707070707070707070707"
+                  }
+                },
+                {
+                  "key": {
                     "symbol": "flags"
                   },
                   "val": {
                     "u32": 0
+                  }
+                },
+                {
+                  "key": {
+                    "symbol": "preimage_version"
+                  },
+                  "val": {
+                    "u32": 4
                   }
                 },
                 {
@@ -394,10 +410,26 @@
                 },
                 {
                   "key": {
+                    "symbol": "evidence_hash"
+                  },
+                  "val": {
+                    "bytes": "0707070707070707070707070707070707070707070707070707070707070707"
+                  }
+                },
+                {
+                  "key": {
                     "symbol": "flags"
                   },
                   "val": {
                     "u32": 1
+                  }
+                },
+                {
+                  "key": {
+                    "symbol": "preimage_version"
+                  },
+                  "val": {
+                    "u32": 4
                   }
                 },
                 {

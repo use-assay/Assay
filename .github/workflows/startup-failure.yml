@@ -1,0 +1,34 @@
+name: Required workflow startup monitor
+
+# Detects a required workflow that never started on recent pull requests (#781).
+#
+# A required check that cannot start leaves PRs waiting and looks like a slow
+# queue. This scheduled job lists recent pull_request runs of the required
+# workflow, flags `startup_failure` conclusions, and opens or updates one
+# tracking issue through scripts/notify-startup-failure.sh. It reads Actions
+# run metadata and writes issues only; nothing else in this workflow writes
+# anywhere.
+on:
+  schedule:
+    # Daily, early UTC. Frequent enough to catch a broken workflow before a
+    # contributor spends a day waiting, sparse enough to be quiet.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+jobs:
+  detect:
+    name: Detect required workflows that never started
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: open or update tracking issues for startup_failure runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/notify-startup-failure.sh --workflow "CI"

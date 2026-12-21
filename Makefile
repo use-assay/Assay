@@ -19,9 +19,12 @@ SOURCE ?= assay-attester
 CONTRACT_ID ?= CBK4FBIHMDTXCUPE4E3ZDVSFJSCY5FJETTKNIQPN4LFJIKKIBLKIXQ73
 STELLAR_CLI_VERSION := 27.1.0
 
-.PHONY: help doctor all build build-release test test-notify test-preimage test-reproducibility test-stellar-cli-version cover lint fmt vet run clean \
+.PHONY: help doctor all build build-release test test-notify test-changelog test-preimage test-reproducibility test-stellar-cli-version check-translations test-check-translations cover lint fmt vet run clean \
 	offline-test e2e-standalone \
-	contract-test contract-lint contract-build wasm-size \n	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm \n	eval-record eval-compare
+	contract-test contract-lint contract-build wasm-size \
+	build-contract deploy-testnet attest reattest test-reattest-corpus test-multisig-admin-plan read check-stellar-cli-version verify-gate verify-wasm test-gate test-merge-gate \
+	coverage-baseline test-coverage-floor sbom \
+	test-attest-run fuzz check-stellar refresh-fixture eval eval-record eval-compare types
 
 help: ## List every target with a one-line description
 	@awk 'BEGIN {FS = ":.*## "; print "Usage: make <target>\n\nTargets:"} /^[a-zA-Z0-9_.-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -63,6 +66,13 @@ test: ## Run the Go tests with -race and -shuffle=on
 # runs it alongside the merge-gate tests.
 test-notify: ## Test the scheduled-failure notifier against a stubbed gh
 	bash ./scripts/test-notify-scheduled-failure.sh
+	bash ./scripts/test-notify-startup-failure.sh
+
+# test-changelog exercises scripts/check-changelog.sh against a temporary
+# repository, covering public surface changes with and without a CHANGELOG.md
+# entry and the documented opt-out label.
+test-changelog: ## Test the changelog gate against a temporary repository
+	bash ./scripts/test-check-changelog.sh
 
 # test-reproducibility exercises scripts/reproducibility.sh against a stubbed
 # assay binary and fixture tables, covering the PASS/MISMATCH/ENCODING/
@@ -81,6 +91,17 @@ test-attest-run: ## Verify the attestation runner
 test-stellar-cli-version: ## Verify Stellar CLI version checks
 	bash ./scripts/test-stellar-cli-version.sh
 
+# check-translations lists translations under docs/i18n/ that have fallen behind
+# their English source and fails when docs/i18n/README.md and a translation's
+# note disagree. It reads git history, so it needs a full (non-shallow) clone.
+check-translations: ## Report stale translations under docs/i18n/
+	bash ./scripts/check-translations.sh
+
+# test-check-translations exercises scripts/check-translations.sh against a
+# throwaway git repository. No network.
+test-check-translations: ## Test the stale-translation check
+	bash ./scripts/test-check-translations.sh
+
 # test-preimage runs the independent Python encoder (written from
 # docs/contract-interface.md alone) against the Go encoder over every committed
 # vector, every internal/mechanics/testdata subject, and the language-neutral
@@ -98,13 +119,30 @@ e2e-standalone: ## Run the scanner and contracts against a local quickstart netw
 	./scripts/e2e-standalone.sh
 
 # cover prints the same per-package table CI puts in the job summary
-# (scripts/coverage-report.sh), lowest coverage first. It reports; it does not
-# gate. The test exit status is preserved so a failing test still fails.
+# (scripts/coverage-report.sh), lowest coverage first. It reports; the floor
+# CI enforces is checked by coverage-baseline below. The test exit status is
+# preserved so a failing test still fails.
 cover: ## Print the per-package coverage table, lowest first
 	@go test -covermode=atomic -coverprofile=coverage.out $(PKG) > coverage.log 2>&1; \
 	rc=$$?; cat coverage.log; echo; \
 	./scripts/coverage-report.sh coverage.log coverage.out; \
 	exit $$rc
+
+# coverage-baseline runs the tests exactly as CI's Go job does and records
+# per-package coverage in docs/coverage-baseline.txt, the floor CI holds every
+# PR to (#779). Run it when a PR raises coverage (CI asks for it) or when a
+# drop is deliberate, and commit the file.
+coverage-baseline: ## Record per-package coverage as the CI floor (docs/coverage-baseline.txt)
+	go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out $(PKG) > coverage.log 2>&1 || { cat coverage.log; exit 1; }
+	./scripts/check-coverage.sh --write coverage.log docs/coverage-baseline.txt
+
+test-coverage-floor: ## Test the coverage floor check against fixture logs
+	bash ./scripts/test-check-coverage.sh
+
+# sbom prints the CycloneDX SBOM the release workflow attaches, for a local
+# build of the scanner (#782).
+sbom: build ## Print the CycloneDX SBOM of a local ./assay build
+	go run ./cmd/sbom ./$(BINARY)
 
 # Runs each fuzz target for FUZZTIME. CI runs a short 30s per target; this
 # target is for longer manual passes: make fuzz FUZZTIME=10m
@@ -227,8 +265,11 @@ verify-gate: ## Run the merge gate over BASE..HEAD locally
 	@test -n "$(BASE)" || { echo 'usage: make verify-gate BASE=<sha-or-ref> HEAD=<sha-or-ref>'; exit 2; }
 	./scripts/merge-gate.sh "$(BASE)" "$(HEAD)"
 
-test-gate: ## Test the merge-gate script against fixture commit ranges
+test-gate: ## Test the merge-gate script and the automerge bot offline
 	bash ./scripts/test-merge-gate.sh
+	GITHUB_REPOSITORY=use-assay/Assay node .github/scripts/automerge.test.js
+
+test-merge-gate: test-gate ## Same as test-gate
 
 # Records the labelled corpus's classification, per subject and per check.
 # Commit the result when the classifier's output is intended to change; it is
@@ -246,6 +287,12 @@ eval-record: ## Record the labelled corpus's classification as the eval baseline
 refresh-fixture: ## Re-capture one corpus fixture and print its diff
 	@test -n "$(SUBJECT)" || { echo 'usage: make refresh-fixture SUBJECT=<fixture-dir>'; exit 2; }
 	go run ./cmd/refreshfixture -subject "$(SUBJECT)" $(if $(DRY_RUN),-dry-run,)
+
+# Regenerates the TypeScript client types from openapi.yaml. The generator
+# version is pinned in scripts/gen-types.sh; CI runs this target and fails when
+# clients/ts/assay.d.ts differs from the committed file.
+types: ## Regenerate the TypeScript client types from openapi.yaml
+	./scripts/gen-types.sh
 
 # Compares the current classifier against the recorded baseline and reports
 # what moved: severity, mechanics and evidence separately, with undetermined

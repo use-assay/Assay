@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"strings"
@@ -289,6 +290,61 @@ func TestVerifyExitCodeMapping(t *testing.T) {
 	}
 }
 
+// TestVerifyChainSideHasNoPreimageVersion asserts that neither the JSON nor the
+// human-readable output includes a preimage_version field for the chain side.
+// The registry does not store a preimage version — reporting a zero default
+// would be a fabricated fact. The local side already carries the encoding in
+// LocalSide.Encoding; the chain side carries only what the chain actually stored.
+func TestVerifyChainSideHasNoPreimageVersion(t *testing.T) {
+	asset := mechanics.Asset{Code: verifyTestAssetCode, Issuer: verifyTestAssetIssuer}
+	rep, params := attestableReport(t, nil)
+	chain := chainFrom(params, verifyTableTime.Add(-time.Hour).Unix(), false)
+
+	res, err := verifyAsset(context.Background(), asset, 0, verifyTableTime,
+		func(context.Context, mechanics.Asset) (*mechanics.Report, *mechanics.Subject, error) {
+			return rep, nil, nil
+		},
+		func(mechanics.Asset) (*OnChainSafety, error) { return chain, nil }, "")
+	if err != nil {
+		t.Fatalf("verifyAsset: %v", err)
+	}
+	if res.Outcome != outcomeAgree {
+		t.Fatalf("unexpected outcome %s", res.Outcome)
+	}
+
+	// JSON output must not carry preimage_version on the chain side.
+	var buf bytes.Buffer
+	if err := writeVerifyResult(&buf, res, true); err != nil {
+		t.Fatalf("writeVerifyResult json: %v", err)
+	}
+	var doc map[string]interface{}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("unmarshal json: %v", err)
+	}
+	if chainDoc, ok := doc["chain"].(map[string]interface{}); ok {
+		if _, hasVersion := chainDoc["preimage_version"]; hasVersion {
+			t.Error("JSON chain side must not contain preimage_version: the registry does not store it")
+		}
+	}
+
+	// Human output must not contain "preimage_version" at all.
+	buf.Reset()
+	// Force the mismatch branch so the chain side is printed in human output.
+	chain2 := chainFrom(params, verifyTableTime.Add(-time.Hour).Unix(), false)
+	chain2.Severity = 99
+	res2, _ := verifyAsset(context.Background(), asset, 0, verifyTableTime,
+		func(context.Context, mechanics.Asset) (*mechanics.Report, *mechanics.Subject, error) {
+			return rep, nil, nil
+		},
+		func(mechanics.Asset) (*OnChainSafety, error) { return chain2, nil }, "")
+	if err := writeVerifyResult(&buf, res2, false); err != nil {
+		t.Fatalf("writeVerifyResult text: %v", err)
+	}
+	if strings.Contains(buf.String(), "preimage_version") {
+		t.Errorf("human output must not contain preimage_version:\n%s", buf.String())
+	}
+}
+
 // TestVerifyScanErrorIsInfrastructure makes the distinction the design
 // comment claims: a failing scan or chain read is an error return (no
 // verdict), while every outcome class is a successful verification of a
@@ -370,6 +426,31 @@ func TestVerifyMatchesAnOlderEncoding(t *testing.T) {
 	}
 }
 
+// TestVerifyPreimageVersionAbsent asserts that the JSON output for a chain
+// side never includes "preimage_version", since the registry does not store it
+// and a zero default would be presented as a fact (issue #558).
+func TestVerifyPreimageVersionAbsent(t *testing.T) {
+	_, params := attestableReport(t, nil)
+	res := &VerifyResult{
+		Asset:   verifyTestAssetCode + "-" + verifyTestAssetIssuer,
+		Outcome: outcomeMismatch,
+		Fields:  []string{"severity"},
+		Chain: &OnChainSafety{
+			Severity:     params.Severity + 1,
+			Flags:        params.Flags,
+			EvidenceHash: params.EvidenceHash,
+			AttestedAt:   verifyTableTime.Unix(),
+		},
+	}
+	var buf bytes.Buffer
+	if err := writeVerifyResult(&buf, res, true); err != nil {
+		t.Fatalf("writeVerifyResult: %v", err)
+	}
+	if strings.Contains(buf.String(), "preimage_version") {
+		t.Errorf("JSON output must not contain preimage_version; got:\n%s", buf.String())
+	}
+}
+
 func TestVerifyDerivesSACInProcessPinned(t *testing.T) {
 	// Pinned AQUA vectors from internal/sac/sac_test.go
 	const code = "AQUA"
@@ -400,8 +481,7 @@ func TestVerifyRegistryFlagsParsed(t *testing.T) {
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
 		"registry contract id (env ASSAY_CONTRACT_ID)")
-	network := fs.String("network", envOr("ASSAY_NETWORK", "testnet"),
-		"network used to derive the SAC id (env ASSAY_NETWORK)")
+	network := registryNetworkFlags(fs, &bytes.Buffer{})
 	rpcURL := fs.String("rpc", differential.DefaultURL,
 		"Soroban RPC URL used by -differential (distinct from -registry-rpc)")
 
@@ -425,5 +505,34 @@ func TestVerifyRegistryFlagsParsed(t *testing.T) {
 	}
 	if *rpcURL != "https://diff-rpc.example.com" {
 		t.Errorf("rpc = %s", *rpcURL)
+	}
+}
+
+func TestVerifyAndRegistryHistoryShareRegistryFlags(t *testing.T) {
+	old := flagSetOutput
+	var buf bytes.Buffer
+	flagSetOutput = &buf
+	t.Cleanup(func() { flagSetOutput = old })
+
+	// Check flags registered by verify on -h
+	_ = runVerify([]string{"-h"})
+	verifyHelp := buf.String()
+	buf.Reset()
+
+	// Check flags registered by registry-history on -h
+	_ = runRegistryHistory([]string{"-h"}, commandDeps{stderr: &buf})
+	historyHelp := buf.String()
+
+	if !strings.Contains(verifyHelp, "-scan-network") {
+		t.Error("verify does not register -scan-network")
+	}
+	registryFlags := []string{"-registry-rpc", "-contract", "-network", "-registry-network"}
+	for _, flag := range registryFlags {
+		if !strings.Contains(verifyHelp, flag) {
+			t.Errorf("verify does not register registry flag %s", flag)
+		}
+		if !strings.Contains(historyHelp, flag) {
+			t.Errorf("registry-history does not register registry flag %s", flag)
+		}
 	}
 }

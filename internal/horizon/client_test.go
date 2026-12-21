@@ -354,3 +354,82 @@ func TestLatestLedgerFromRootFallback(t *testing.T) {
 		t.Errorf("stat.LatestLedger from root fallback = %d, want %d", stat.LatestLedger, wantSeq)
 	}
 }
+
+func TestAssetDecodesRestrictedCountsAndBalancesFromRecordedFixture(t *testing.T) {
+	// Recorded Horizon /assets payload from internal/mechanics/testdata/xrp-clear-unlocked/asset.json,
+	// with a non-zero maintain-liabilities leg added in a second subtest so both
+	// restricted states are verified against real Horizon field names (#766).
+	const xrpCode = "XRP"
+	const xrpIssuer = "GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5"
+	const recordedXRP = `{
+  "_links": {"toml": {"href": "https://fchain.io/.well-known/stellar.toml"}},
+  "asset_type": "credit_alphanum4",
+  "asset_code": "XRP",
+  "asset_issuer": "GBXRPL45NPHCVMFFAYZVUVFFVKSIZ362ZXFP7I2ETNQ3QKZMFLPRDTD5",
+  "contract_id": "CAAV3AE3VKD2P4TY7LWTQMMJHIJ4WOCZ5ANCIJPC3NRSERKVXNHBU2W7",
+  "accounts": {
+    "authorized": 57114,
+    "authorized_to_maintain_liabilities": 0,
+    "unauthorized": 4
+  },
+  "balances": {
+    "authorized": "102169958.4186145",
+    "authorized_to_maintain_liabilities": "0.0000000",
+    "unauthorized": "185203.6909624"
+  },
+  "flags": {
+    "auth_required": false,
+    "auth_revocable": false,
+    "auth_immutable": false,
+    "auth_clawback_enabled": false
+  }
+}`
+
+	t.Run("recorded xrp fixture", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"_embedded":{"records":[` + recordedXRP + `]}}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c := horizon.New(srv.URL)
+		stat, err := c.Asset(context.Background(), xrpCode, xrpIssuer)
+		if err != nil {
+			t.Fatalf("Asset: %v", err)
+		}
+		if stat.Accounts.Authorized != 57114 || stat.Accounts.AuthorizedToMaintainLiabilities != 0 || stat.Accounts.Unauthorized != 4 {
+			t.Errorf("Accounts = %+v, want {Authorized:57114 AuthorizedToMaintainLiabilities:0 Unauthorized:4}", stat.Accounts)
+		}
+		if stat.Balances.Authorized != "102169958.4186145" ||
+			stat.Balances.AuthorizedToMaintainLiabilities != "0.0000000" ||
+			stat.Balances.Unauthorized != "185203.6909624" {
+			t.Errorf("Balances = %+v, want recorded amounts", stat.Balances)
+		}
+	})
+
+	t.Run("maintain liabilities and unauthorized both populated", func(t *testing.T) {
+		withMaintain := strings.Replace(
+			strings.Replace(recordedXRP, `"authorized_to_maintain_liabilities": 0`, `"authorized_to_maintain_liabilities": 7`, 1),
+			`"authorized_to_maintain_liabilities": "0.0000000"`,
+			`"authorized_to_maintain_liabilities": "420.5000000"`,
+			1,
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"_embedded":{"records":[` + withMaintain + `]}}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c := horizon.New(srv.URL)
+		stat, err := c.Asset(context.Background(), xrpCode, xrpIssuer)
+		if err != nil {
+			t.Fatalf("Asset: %v", err)
+		}
+		if stat.Accounts.AuthorizedToMaintainLiabilities != 7 || stat.Accounts.Unauthorized != 4 {
+			t.Errorf("Accounts = %+v, want maintain=7 unauthorized=4", stat.Accounts)
+		}
+		if stat.Balances.AuthorizedToMaintainLiabilities != "420.5000000" || stat.Balances.Unauthorized != "185203.6909624" {
+			t.Errorf("Balances = %+v, want maintain=420.5000000 unauthorized=185203.6909624", stat.Balances)
+		}
+	})
+}

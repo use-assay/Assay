@@ -184,6 +184,50 @@ Severity is therefore the **highest single capability present**, not a sum.
 Confirmed empirically: across 2,400 sampled live assets, exactly zero have
 clawback without revocable.
 
+## The SAC admin is evidence, not a severity input
+
+A classic asset's Stellar Asset Contract has an **admin**. It defaults to the
+issuer when the SAC is first enabled, and can be moved with the SAC's
+`set_admin`, which requires authorization from the current admin — the issuer,
+the first time. A SAC admin can be a Stellar account (`G…`) or another smart
+contract (`C…`), and the admin's authority is independent of the issuer
+account's own signers and thresholds ([CAP-46-06](https://github.com/stellar/stellar-protocol/blob/master/core/cap-46-06.md)).
+
+That matters because the issuer flags Assay reads describe the issuer account,
+not the SAC admin. If the admin has moved, the flags no longer describe *who*
+can exercise the contract's administrative powers. Clawback through the SAC
+still requires the classic asset to have `auth_clawback_enabled`, and
+`set_authorized` still requires `auth_revocable` (CAP-46-06), but a locked
+issuer can leave a moved SAC admin still able to mint, claw back or freeze. A
+contract admin's own logic decides when it does so, and Assay cannot inspect it.
+
+**Decision: the SAC admin is evidence only.** Severity stays capability-only
+from the issuer flags, and the SAC admin never raises or lowers it. Two reasons.
+First, the power's existence is still the flag's: a moved admin on an asset
+without `auth_clawback_enabled` cannot claw back through the SAC. Second,
+letting an unverified contract address change a severity would make the number
+depend on data the scanner cannot check, which is the same failure mode as
+treating attribution as a capability input.
+
+The capability finding states the moved admin, names it, and cites the contract
+read — but only when it has moved off the issuer. When the admin still is the
+issuer, neither the reasoning nor the evidence changes, so the `evidence_hash`
+of an attestation does not move for an asset whose admin never changed. When
+the admin could not be read (no RPC endpoint, an RPC failure, an unreadable
+entry), the report does not claim it is the issuer: "not read" and "still the
+issuer" are different facts, and the finding keeps the latter unsaid.
+
+The behaviour was verified against testnet on 2026-11-23. The issuer-admin case
+is `ASSAYPRB-GAIFQB42…`, whose SAC
+`CAQRN7WMPPS2VBQQVIUQXGRVYIBXPLT65KIQAI52FJCFFZQ6SG4PP7R4` was deployed by its
+issuer in transaction
+`ce28eb7dbad21005faff17f39288479c6602d4c3e88f5f385ed1facfb7cbc5e1` and whose
+`admin` read back as the issuer. The moved-admin case is
+`zUSDC-GAA3S6XLOK…`, SAC
+`CAIUOHVZ77RSCDBNWR3BCZPTWHPUXQRTQXSW4VE3HGC2M5PRPJNSFBRU`, whose admin is the
+contract `CDFQ5K2BPKB7BWNW2SJPGIIK5OOFQIR434MOX5YYBDKAN3M5CFVJKHR2`. Both raw
+ledger entries are committed as fixtures under `internal/sacadmin/testdata/`.
+
 ## The levels
 
 Each level is pinned to a specific capability, so the number is
@@ -246,6 +290,9 @@ depends entirely on what is already set:
 - Locked with no dangerous flags — a genuine safety property. Clawback can never
   be added.
 - Locked with clawback — permanent. The power can never be given up.
+- Locked by signers — the same durability without `auth_immutable`: master key
+  weight 0, no other signer, and a non-zero medium threshold mean no operation
+  can ever be authorized to change the flags.
 
 Assay reports this as its own finding — [`mutability`](checks.md#mutability) —
 rather than scoring it, because a single number cannot carry a conditional.
@@ -264,11 +311,86 @@ trustline now" — which is what current issuer flags answer exactly. It is not 
 claim about anyone's existing position. Checking an existing trustline's own
 flags is [a separate check that does not exist yet](checks.md).
 
+**That clawback stops at trustlines.** It does not: CAP-0035 also gives an
+issuer whose asset has `auth_clawback_enabled` the `ClawbackClaimableBalanceOp`
+operation, which claws back a claimable balance of that asset
+([CAP-0035](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0035.md)).
+So "can the issuer take my tokens" covers tokens in transit as well as tokens
+held on a trustline. That matters to a wallet that uses claimable balances for
+onboarding or escrow: the balance can be reclaimed before the recipient claims
+it, and the recipient never had a trustline for the issuer to reach. This is a
+statement about the reach of a capability Assay already reports, not a new
+capability and not a new severity input — an asset's severity is unchanged by
+this paragraph. Severity is still derived from the issuer's authorization
+flags and nothing else. How freeze and clawback reach liquidity-pool shares
+and claimable balances, demonstrated on testnet, is in
+[indirect exposure](indirect-exposure.md).
+
 **That a `clear` asset is safe.** It means the *issuer* has no special power.
 The asset can still be worthless, a rug pull by another mechanism, or an
 outright impersonation. `DOGE-GA22IDJN…` in the eval set carries no auth flags
 at all and is a known scam.
 
+**Whether the issuer can mint more supply.** An issuer account that is not
+locked can issue unlimited new supply. That is dilution risk, not confiscation:
+it takes nothing from a specific balance without a signature, and it is not a
+capability flag at all — it is the absence of an account lock. It is reported as
+context evidence and never moves severity; the decision and its reasoning are in
+[issuer mint capability](#issuer-mint-capability-is-context-never-severity).
+
 Assay scans one specific attack surface. It says so rather than implying
 coverage it does not have.
+
+## Issuer mint capability is context, never severity
+
+**The question.** An issuer account that has not been locked can issue more of
+its asset at any time. Holders therefore face dilution risk: supply the issuer
+alone authorizes can reduce the value of every existing balance. Readers ask
+about it, and it is not covered by the severity model, whose scope is what the
+issuer can do *to a balance* — take it or freeze it.
+
+**Decision: context evidence, never severity.** Of the three options the issue
+named — out of scope, attributed context evidence, a separate axis — the answer
+is attributed context evidence, reported next to the accountability axis. It
+never changes severity, in either direction, and it never sets a capability bit.
+
+Three properties force that answer:
+
+- **Minting is not a flag.** Severity is derived from issuer authorization flags
+  and nothing else (Rule 1). Mint capability is the *absence of an account
+  lock* — master key weight, thresholds, and signers on the issuer account. It
+  lives on a different ledger object from the asset, and a report that folded
+  it into severity would gate on-chain decisions on an account's signer layout
+  while the report claims to describe the asset's authorization flags.
+- **Dilution is not a per-holding power.** Clawback and freeze act on one
+  balance, without its holder's consent, and that is precisely what a contract
+  reading `severity <= MEDIUM` is protecting against. Mint dilutes all holders
+  proportionally and takes nothing from a specific balance. Both are real risks;
+  they are not the same question, and answering them with one number would make
+  the number mean two things. It would also inflate every credit asset: before
+  a lock, *every* issuer can mint, so the level would carry no information.
+- **Locking is a conditional, not a capability.** A locked issuer is a genuine
+  safety property, and the same argument as `auth_immutable` applies: what it
+  means depends on what is already set, and it constrains the future rather than
+  the present. It must never lower a severity either, or the cheapest way past
+  a gate would be an issuer action that changes nothing about existing holders.
+
+**What the report will carry.** When the issuer-lock check lands, its result is
+a finding like any other: attributed to the issuer account record, stating
+whether the account is locked and therefore whether new supply can be minted.
+It sits beside `accountability` — the other published-claim axis — and is not
+averaged, summed, or escalated into the level. An unread lock is `undetermined`
+and named as a gap, never rendered as "cannot mint": the rule that "we could
+not check" must not look like "this is fine" applies to this question exactly
+as it does to the domain blocklist.
+
+**Why not a separate axis yet.** A third axis is a compatibility commitment:
+its value would enter the report schema and, once attestations carry it, the
+evidence preimage. No consumer asks for that yet, so the smallest honest form is
+context evidence. Recording the decision now means a future mint-risk axis
+starts from an argument rather than a redesign — and, until then, nothing about
+the severity contract changes. The invariant that reputation must never set a
+capability bit applies here unchanged: a mint finding contributes no severity
+and no capability bit, and the tests that strip attribution from a subject must
+continue to leave severity byte-identical.
 - [Temporal Trust Model](temporal.md)

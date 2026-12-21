@@ -136,6 +136,16 @@ const DefaultDirectoryTTL = AdvertisedMaxAge
 // a tighter blocklist window can set it lower, or to zero. See docs/caching.md.
 const DefaultBlocklistTTL = AdvertisedMaxAge
 
+// DefaultAssetTTL bounds how long asset metadata may be served from cache.
+// It matches the advertised window used by the other curated endpoints, so a
+// repeated scan of the same asset within the window makes no request.
+const DefaultAssetTTL = AdvertisedMaxAge
+
+// DefaultAssetMaxEntries bounds how many asset answers the cache holds. The
+// bound keeps a long-lived server from retaining an unbounded map when many
+// distinct assets are scanned; the oldest fetch is evicted first.
+const DefaultAssetMaxEntries = 1024
+
 // Options configures a Client, including its cache policy.
 type Options struct {
 	// DirectoryTTL is how long a directory answer may be served from cache,
@@ -145,17 +155,25 @@ type Options struct {
 	// BlocklistTTL is how long a blocklist answer may be served from cache.
 	// Zero disables blocklist caching.
 	BlocklistTTL time.Duration
+	// AssetTTL is how long asset metadata may be served from cache, measured
+	// from the fetch that produced it. Zero disables asset caching.
+	AssetTTL time.Duration
+	// AssetMaxEntries bounds the asset cache. A non-positive value uses
+	// DefaultAssetMaxEntries.
+	AssetMaxEntries int
 	// Now overrides the clock the cache uses for expiry. nil means time.Now.
 	// Tests set it to exercise expiry without sleeping.
 	Now func() time.Time
 }
 
 // DefaultOptions returns the production cache policy described by
-// DefaultDirectoryTTL and DefaultBlocklistTTL.
+// DefaultDirectoryTTL, DefaultBlocklistTTL and DefaultAssetTTL.
 func DefaultOptions() Options {
 	return Options{
-		DirectoryTTL: DefaultDirectoryTTL,
-		BlocklistTTL: DefaultBlocklistTTL,
+		DirectoryTTL:    DefaultDirectoryTTL,
+		BlocklistTTL:    DefaultBlocklistTTL,
+		AssetTTL:        DefaultAssetTTL,
+		AssetMaxEntries: DefaultAssetMaxEntries,
 	}
 }
 
@@ -202,6 +220,31 @@ type lookupOptions struct {
 // without having to rebuild the Client or disable caching for everything else.
 func BypassCache() LookupOption {
 	return func(o *lookupOptions) { o.bypass = true }
+}
+
+// maxAgeKey is the context key carrying a caller's freshness bound.
+type maxAgeKey struct{}
+
+// WithMaxAge returns a context that bounds how old a cached reputation answer
+// may be when a lookup made with it reuses one. An answer fetched max or more
+// ago is not reused: the source is asked again and the fresh answer replaces
+// the cached one. A zero max means "do not reuse": every lookup re-fetches. A
+// negative max is treated as zero.
+//
+// It only tightens the client's own TTL; it can never make a cached answer live
+// longer than DirectoryTTL or BlocklistTTL allow. It applies to the directory
+// and blocklist lookups only. Ledger reads are never cached and are unaffected.
+func WithMaxAge(ctx context.Context, max time.Duration) context.Context {
+	if max < 0 {
+		max = 0
+	}
+	return context.WithValue(ctx, maxAgeKey{}, max)
+}
+
+// maxAgeFrom returns the freshness bound carried by ctx, if any.
+func maxAgeFrom(ctx context.Context) (time.Duration, bool) {
+	max, ok := ctx.Value(maxAgeKey{}).(time.Duration)
+	return max, ok
 }
 
 // stamped is the minimal contract a cached answer satisfies: it can report the
@@ -265,7 +308,18 @@ type AssetRating struct {
 	Liquidity  int `json:"liquidity"`
 	Volume7d   int `json:"volume7d"`
 	Interop    int `json:"interop"`
-	Average    int `json:"average"`
+	// Average is fractional on some assets (0.3 on a freshly issued one), and
+	// decoding it as an integer would fail the whole response.
+	Average float64 `json:"average"`
+}
+
+// assetResult is one cached asset lookup. It carries an error so a failed
+// lookup can be remembered for the short TTL instead of hammering a failing
+// endpoint on every scan. A nil Err with a nil Value is the source's "not
+// listed" answer, which is cached like any other successful answer.
+type assetResult struct {
+	Answer[Asset]
+	Err error
 }
 
 // Client reads StellarExpert's curated data sets.
@@ -279,6 +333,7 @@ type Client struct {
 
 	directory *cache.Cache[Answer[DirectoryEntry]]
 	blocklist *cache.Cache[Answer[BlockedDomain]]
+	asset     *cache.Cache[assetResult]
 }
 
 // New returns a Client for a given API root, defaulting to the public one and
@@ -300,6 +355,10 @@ func NewWithOptions(baseURL string, opts Options) *Client {
 	if now == nil {
 		now = time.Now
 	}
+	maxAssetEntries := opts.AssetMaxEntries
+	if maxAssetEntries <= 0 {
+		maxAssetEntries = DefaultAssetMaxEntries
+	}
 	return &Client{
 		BaseURL:   baseURL,
 		HTTP:      &http.Client{Timeout: 15 * time.Second},
@@ -307,6 +366,7 @@ func NewWithOptions(baseURL string, opts Options) *Client {
 		now:       now,
 		directory: cache.New[Answer[DirectoryEntry]](opts.DirectoryTTL, cache.WithClock(now)),
 		blocklist: cache.New[Answer[BlockedDomain]](opts.BlocklistTTL, cache.WithClock(now)),
+		asset:     cache.New[assetResult](opts.AssetTTL, cache.WithClock(now), cache.WithMaxEntries(maxAssetEntries)),
 	}
 }
 
@@ -321,9 +381,24 @@ func (c *Client) BlockedDomainURL(domain string) string {
 	return c.BaseURL + "/explorer/directory/blocked-domains/" + url.PathEscape(domain)
 }
 
-// AssetURL returns the public URL for an asset metadata lookup.
+// AssetURL returns the pubnet URL for an asset metadata lookup.
 func (c *Client) AssetURL(code, issuer string) string {
 	return c.BaseURL + "/explorer/public/asset/" + url.PathEscape(code+"-"+issuer)
+}
+
+// testnetPassphrase is the SDF testnet network passphrase, used to pick the
+// correct StellarExpert explorer path without importing the horizon package.
+const testnetPassphrase = "Test SDF Network ; September 2015"
+
+// AssetURLForNetwork returns the StellarExpert URL for asset metadata on the
+// network identified by its passphrase. It uses the testnet path for the SDF
+// testnet and the public path for every other passphrase.
+func (c *Client) AssetURLForNetwork(code, issuer, networkPassphrase string) string {
+	seg := "public"
+	if networkPassphrase == testnetPassphrase {
+		seg = "testnet"
+	}
+	return c.BaseURL + "/explorer/" + seg + "/asset/" + url.PathEscape(code+"-"+issuer)
 }
 
 // Directory looks up an address in the curated directory.
@@ -337,7 +412,7 @@ func (c *Client) AssetURL(code, issuer string) string {
 // like any other answer.
 func (c *Client) Directory(ctx context.Context, address string, opts ...LookupOption) (Answer[DirectoryEntry], error) {
 	target := c.DirectoryURL(address)
-	a, hit, err := lookup(c.directory, target, opts, func() (Answer[DirectoryEntry], error) {
+	a, hit, err := lookup(ctx, c.now, c.directory, target, opts, func() (Answer[DirectoryEntry], error) {
 		var e DirectoryEntry
 		found, err := c.get(ctx, target, &e)
 		if err != nil {
@@ -374,7 +449,7 @@ func (c *Client) Directory(ctx context.Context, address string, opts ...LookupOp
 // domain that has since been listed keep reading as clean.
 func (c *Client) BlockedDomain(ctx context.Context, domain string, opts ...LookupOption) (Answer[BlockedDomain], error) {
 	target := c.BlockedDomainURL(domain)
-	a, hit, err := lookup(c.blocklist, target, opts, func() (Answer[BlockedDomain], error) {
+	a, hit, err := lookup(ctx, c.now, c.blocklist, target, opts, func() (Answer[BlockedDomain], error) {
 		var b BlockedDomain
 		found, err := c.get(ctx, target, &b)
 		if err != nil {
@@ -405,12 +480,29 @@ func (c *Client) BlockedDomain(ctx context.Context, domain string, opts ...Looku
 // GetOrFetch provides single-flight: concurrent lookups for the same key share
 // one upstream request. Waiters receive the same result and the same
 // FetchedAt. Errors are shared but not cached.
-func lookup[T stamped](c *cache.Cache[T], key string, opts []LookupOption, fetch func() (T, error)) (T, bool, error) {
+//
+// A caller's freshness bound (WithMaxAge) is applied on top of the cache's own
+// TTL: a cached answer is reused only while it is younger than both. When the
+// cache cannot satisfy the bound, the lookup fetches directly, outside
+// single-flight, and stores the fresh answer. It must not join an in-flight
+// fetch: that fetch began before this request and its answer could be older
+// than the bound, which for max_age_secs=0 would hand back exactly the reuse
+// the caller refused.
+func lookup[T stamped](ctx context.Context, now func() time.Time, c *cache.Cache[T], key string, opts []LookupOption, fetch func() (T, error)) (T, bool, error) {
 	var lo lookupOptions
 	for _, opt := range opts {
 		opt(&lo)
 	}
-	if lo.bypass {
+	bypass := lo.bypass
+	if !bypass {
+		if _, bounded := maxAgeFrom(ctx); bounded {
+			if e, ok := c.Get(key); ok && withinMaxAge(ctx, now, e.FetchedAt) {
+				return e.Value, true, nil
+			}
+			bypass = true
+		}
+	}
+	if bypass {
 		val, err := fetch()
 		if err != nil {
 			var zero T
@@ -435,14 +527,65 @@ func lookup[T stamped](c *cache.Cache[T], key string, opts []LookupOption, fetch
 	return entry.Value, fromCache, nil
 }
 
-// Asset looks up StellarExpert's asset-level metadata and rating.
-func (c *Client) Asset(ctx context.Context, code, issuer string) (*Asset, error) {
-	var a Asset
-	found, err := c.get(ctx, c.AssetURL(code, issuer), &a)
-	if err != nil || !found {
+// withinMaxAge reports whether an answer fetched at fetchedAt may be reused
+// under the caller's freshness bound. With no bound it always may; with a
+// bound, it may only while strictly younger than it, so a bound of zero never
+// reuses anything.
+func withinMaxAge(ctx context.Context, now func() time.Time, fetchedAt time.Time) bool {
+	max, ok := maxAgeFrom(ctx)
+	if !ok {
+		return true
+	}
+	return now().Sub(fetchedAt) < max
+}
+
+// Asset looks up StellarExpert's asset-level metadata and rating on the
+// network identified by its passphrase.
+//
+// It is a convenience wrapper around AssetAnswer for callers that do not need
+// the source's fetch time. A cached answer is served within AssetTTL, keyed by
+// network, code and issuer.
+func (c *Client) Asset(ctx context.Context, code, issuer, networkPassphrase string) (*Asset, error) {
+	a, err := c.AssetAnswer(ctx, code, issuer, networkPassphrase)
+	if err != nil {
 		return nil, err
 	}
-	return &a, nil
+	return a.Value, nil
+}
+
+// AssetAnswer looks up StellarExpert's asset-level metadata and returns the
+// instant the source produced the answer. Within AssetTTL a repeated lookup for
+// the same network, code and issuer is served from cache without a request,
+// and FetchedAt is the original fetch time, never the hit time.
+//
+// A failed lookup is cached for the same short TTL so a failing endpoint is not
+// hammered on every scan. A "not listed" answer is a successful answer and is
+// cached like any other.
+func (c *Client) AssetAnswer(ctx context.Context, code, issuer, networkPassphrase string) (Answer[Asset], error) {
+	target := c.AssetURLForNetwork(code, issuer, networkPassphrase)
+	a, hit, err := lookup(ctx, c.now, c.asset, target, nil, func() (assetResult, error) {
+		var asset Asset
+		found, err := c.get(ctx, target, &asset)
+		at := c.now()
+		if err != nil {
+			// Return the failure as a cached result rather than a fetch error:
+			// the cache stores it for the short TTL, and the caller still gets
+			// the error. The next lookup inside the TTL does not hit the source.
+			return assetResult{Answer: Answer[Asset]{FetchedAt: at}, Err: err}, nil
+		}
+		if !found {
+			return assetResult{Answer: Answer[Asset]{FetchedAt: at}}, nil
+		}
+		return assetResult{Answer: Answer[Asset]{Value: &asset, FetchedAt: at}}, nil
+	})
+	if err != nil {
+		return Answer[Asset]{}, err
+	}
+	if a.Err != nil {
+		return Answer[Asset]{}, a.Err
+	}
+	a.FromCache = hit
+	return a.Answer, nil
 }
 
 // get returns found=false on 404 rather than an error, because "not listed" is
@@ -488,7 +631,13 @@ func (c *Client) get(ctx context.Context, target string, out any) (bool, error) 
 		if resp.StatusCode == http.StatusTooManyRequests {
 			retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
 			if attempt == opts.Attempts-1 {
-				return false, fmt.Errorf("stellarexpert: get %s: status %d", target, resp.StatusCode)
+				// Record the Retry-After hint in the error so callers can
+				// respect it (e.g., for evidence or retry budgeting).
+				errMsg := fmt.Sprintf("stellarexpert: get %s: status %d", target, resp.StatusCode)
+				if retryAfter > 0 {
+					errMsg += fmt.Sprintf(" (Retry-After: %v)", retryAfter)
+				}
+				return false, fmt.Errorf("%s", errMsg)
 			}
 			t := opts.Backoff(attempt, retryAfter)
 			if !wait(ctx, t) {

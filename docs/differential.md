@@ -107,6 +107,13 @@ already built via `differential.SubjectProvider`, so the independent reading is
 compared against the same two Horizon flag copies the engine used — never a
 second fetch of the primary side.
 
+Before any comparison, `verify -differential` asks the RPC which network it
+serves (`getNetwork`) and refuses a mismatch with the scan's declared network,
+naming both (#750) — a comparison across two chains could report a spurious
+mismatch or a spurious agreement. The default RPC follows the scan network:
+testnet uses the SDF testnet endpoint, while pubnet has no default and requires
+an explicit `-rpc` URL.
+
 The four states render in both text and JSON. A `disagreement` fails
 verification with exit 1 even when the hash comparison agreed; the two
 `inconclusive` states are reported but do not change the hash verdict's exit

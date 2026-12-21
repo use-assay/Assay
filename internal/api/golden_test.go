@@ -19,6 +19,7 @@ import (
 
 	"github.com/use-assay/assay/internal/api"
 	"github.com/use-assay/assay/internal/history"
+	"github.com/use-assay/assay/internal/horizon"
 	"github.com/use-assay/assay/internal/scan"
 	"github.com/use-assay/assay/internal/stellarexpert"
 )
@@ -80,6 +81,17 @@ func TestScanResponseGolden(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body:\n%s", rec.Code, rec.Body.String())
+	}
+
+	// The response is a claim about one instant. It must not be stored by an
+	// intermediary, and the age of its oldest input must travel with it.
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	// goldenClock pins both the scan and the evidence timestamps, so the
+	// oldest signal is exactly as old as the response.
+	if got := rec.Header().Get("X-Assay-Oldest-Evidence-Age"); got != "0" {
+		t.Errorf("X-Assay-Oldest-Evidence-Age = %q, want 0", got)
 	}
 
 	got := normalizeGoldenJSON(t, rec.Body.Bytes())
@@ -234,7 +246,8 @@ func goldenScanHandler(t *testing.T) http.Handler {
 
 	sc := scan.New()
 	sc.Now = now
-	sc.Horizon.BaseURL = horizonSrv.URL
+	sc.Horizon.BaseURL = horizon.DefaultURL
+	sc.Horizon.HTTP.Transport = &goldenSingleHostTransport{host: strings.TrimPrefix(horizonSrv.URL, "http://")}
 	// The StellarExpert client stamps its own answers with its own clock
 	// (Answer.FetchedAt), which lands in Evidence.RetrievedAt — so the
 	// golden render pins the client's clock too, not only the scanner's.

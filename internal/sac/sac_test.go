@@ -3,6 +3,8 @@ package sac
 import (
 	"errors"
 	"testing"
+
+	"github.com/use-assay/assay/internal/strkey"
 )
 
 const testnet = "Test SDF Network ; September 2015"
@@ -112,6 +114,36 @@ func TestAddressRejectsBadInput(t *testing.T) {
 	} {
 		if _, err := Address(tc.code, tc.issuer, testnet); !errors.Is(err, ErrInvalidAsset) {
 			t.Errorf("%s: err = %v, want ErrInvalidAsset", name, err)
+		}
+	}
+}
+
+// ContractIDBytes must invert the derivation: re-encoding the decoded ID
+// reproduces the recorded address for every deployed asset.
+func TestContractIDBytesRoundTrips(t *testing.T) {
+	for _, v := range testnetVectors {
+		id, err := ContractIDBytes(v.want)
+		if err != nil {
+			t.Fatalf("%s: %v", v.want, err)
+		}
+		if len(id) != 32 {
+			t.Fatalf("%s: got %d bytes, want 32", v.want, len(id))
+		}
+		if got := strkey.Encode(strkey.VersionContract, id); got != v.want {
+			t.Fatalf("round trip: got %s, want %s", got, v.want)
+		}
+	}
+}
+
+func TestContractIDBytesRejectsNonContract(t *testing.T) {
+	for _, s := range []string{
+		"",
+		"GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", // account, not contract
+		"CA2E53VHFZ6YSWQIEIPBXJQGT6VW3VKWWZO555XKRQXYJ63GEBJJGHY6", // bad checksum
+		"ca2e53vhfz6yswqieipbxjqgt6vw3vkwwzo555xkrqxyj63gebjjghy7", // lower case
+	} {
+		if _, err := ContractIDBytes(s); err == nil {
+			t.Errorf("ContractIDBytes(%q): want error", s)
 		}
 	}
 }
