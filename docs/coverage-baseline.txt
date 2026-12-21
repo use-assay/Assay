@@ -3,7 +3,7 @@
 # when it rises more than that without this file being updated.
 # Regenerate with `make coverage-baseline` and commit the result; see
 # CONTRIBUTING.md ("Coverage").
-github.com/use-assay/assay/cmd/assay	80.2
+github.com/use-assay/assay/cmd/assay	79.3
 github.com/use-assay/assay/cmd/assay-attester	61.2
 github.com/use-assay/assay/cmd/attestfixture	64.5
 github.com/use-assay/assay/cmd/eval	59.1

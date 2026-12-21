@@ -25,7 +25,11 @@ func (batchFakeScanner) ResolveAsset(_ context.Context, raw string) (mechanics.A
 	if raw == "BAD" {
 		return mechanics.Asset{}, fmt.Errorf("bad asset: %w", scan.ErrBadAsset)
 	}
-	return scan.ParseAsset(raw)
+	asset, err := scan.ParseAsset(raw)
+	if err != nil {
+		return mechanics.Asset{}, fmt.Errorf("parse asset: %w", err)
+	}
+	return asset, nil
 }
 
 func (batchFakeScanner) ScanWithHolder(_ context.Context, asset mechanics.Asset, _ string) (*mechanics.Report, error) {
@@ -42,7 +46,11 @@ type batchConcurrencyScanner struct {
 }
 
 func (b *batchConcurrencyScanner) ResolveAsset(_ context.Context, raw string) (mechanics.Asset, error) {
-	return scan.ParseAsset(raw)
+	asset, err := scan.ParseAsset(raw)
+	if err != nil {
+		return mechanics.Asset{}, fmt.Errorf("parse asset: %w", err)
+	}
+	return asset, nil
 }
 
 func (b *batchConcurrencyScanner) ScanWithHolder(_ context.Context, asset mechanics.Asset, _ string) (*mechanics.Report, error) {

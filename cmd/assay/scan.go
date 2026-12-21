@@ -166,16 +166,16 @@ func runScan(args []string, d commandDeps) error {
 }
 
 func renderScanText(w io.Writer, report *mechanics.Report, exposure *api.ExposureAsset) error {
-	if _, err := fmt.Fprintf(w, "Asset: %s\n", report.Asset.String()); err != nil {
+	if err := writeScanText(w, "Asset: %s\n", report.Asset.String()); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "Severity: %s\n", report.Severity.String()); err != nil {
+	if err := writeScanText(w, "Severity: %s\n", report.Severity.String()); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "Undetermined: %t\n", report.Undetermined); err != nil {
+	if err := writeScanText(w, "Undetermined: %t\n", report.Undetermined); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(w, "Fired mechanics:"); err != nil {
+	if err := writeScanText(w, "Fired mechanics:\n"); err != nil {
 		return err
 	}
 	fired := 0
@@ -185,13 +185,13 @@ func renderScanText(w io.Writer, report *mechanics.Report, exposure *api.Exposur
 				continue
 			}
 			fired++
-			if _, err := fmt.Fprintf(w, "  %s: %s\n", name, oneLine(finding.Reasoning)); err != nil {
+			if err := writeScanText(w, "  %s: %s\n", name, oneLine(finding.Reasoning)); err != nil {
 				return err
 			}
 		}
 	}
 	if fired == 0 {
-		if _, err := fmt.Fprintln(w, "  none"); err != nil {
+		if err := writeScanText(w, "  none\n"); err != nil {
 			return err
 		}
 	}
@@ -200,26 +200,33 @@ func renderScanText(w io.Writer, report *mechanics.Report, exposure *api.Exposur
 	if params, err := attest.FromReport(report); err == nil {
 		hash = params.EvidenceHash
 	}
-	if _, err := fmt.Fprintf(w, "Evidence hash: %s\n", hash); err != nil {
+	if err := writeScanText(w, "Evidence hash: %s\n", hash); err != nil {
 		return err
 	}
 
 	if exposure != nil {
-		if _, err := fmt.Fprintln(w, "Exposure:"); err != nil {
+		if err := writeScanText(w, "Exposure:\n"); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(w, "  Severity: %s\n", exposure.Severity.String()); err != nil {
+		if err := writeScanText(w, "  Severity: %s\n", exposure.Severity.String()); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(w, "  Undetermined: %t\n", exposure.Undetermined); err != nil {
+		if err := writeScanText(w, "  Undetermined: %t\n", exposure.Undetermined); err != nil {
 			return err
 		}
 		if exposure.Finding != nil {
-			if _, err := fmt.Fprintf(w, "  Finding: %s - %s\n",
+			if err := writeScanText(w, "  Finding: %s - %s\n",
 				exposure.Finding.Check, oneLine(exposure.Finding.Reasoning)); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func writeScanText(w io.Writer, format string, args ...any) error {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		return fmt.Errorf("write text: %w", err)
 	}
 	return nil
 }

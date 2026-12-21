@@ -67,7 +67,7 @@ type exposureResponse struct {
 	Assets     []ExposureAsset `json:"assets"`
 }
 
-// exposureAsset is one asset on the page: the asset, its issuer-level
+// ExposureAsset is one asset on the page: the asset, its issuer-level
 // severity, and the holder-trustline finding that answers "can the issuer act
 // against my balance in this asset".
 //
