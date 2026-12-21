@@ -333,6 +333,23 @@ check: no unjustified dependency, no threshold moved without a reason
 traceable to the attestation run, nothing published that the evidence does
 not support.
 
+### Documented commands are tested
+
+`go test ./cmd/assay/ -run DocExamples` runs every `assay` command shown in a
+shell fence in `README.md`, `CONTRIBUTING.md` and `docs/*.md`, offline, against
+stubbed sources. When you add or change an example:
+
+- Put commands in a `sh`, `bash`, `shell` or `console` fence. An `./assay`
+  command in an unmarked fence fails the test.
+- An example must exit 0. If it is meant to fail, say so on the same line, for
+  example `# expect: exit 5`, and the test checks for that code.
+- Use the existing placeholders (`CODE-ISSUER`, `HASH`, `C...`, `$ISSUER`), or
+  add a new one to `cmd/assay/doc_examples_test.go`.
+- A command that cannot run offline goes in `docExampleAllowlist` in that file,
+  with the reason.
+
+### Tests and the network
+
 Tests must not require network access. Fetchers are interfaces; tests use
 fixtures captured from real responses under `internal/*/testdata/`. When you
 capture a new fixture, follow

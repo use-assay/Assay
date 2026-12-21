@@ -450,7 +450,10 @@ func verifyBundle(path string, asJSON bool, w io.Writer) (int, error) {
 	return exitSuccess, nil
 }
 
-func runVerify(args []string) error {
+// runVerify writes the verdict to d.stdout and returns a commandExitError for
+// every outcome other than agreement. It never exits the process itself, so the
+// command can be run in a test like the others.
+func runVerify(args []string, d commandDeps) error {
 	fs := newFlagSet("verify")
 	cache := cacheFlags(fs)
 	maxAge := fs.Int64("max-age", 0, "treat an attestation older than this many seconds as stale (0 disables the age check)")
@@ -465,7 +468,7 @@ func runVerify(args []string) error {
 		"Soroban RPC endpoint for the registry (env ASSAY_RPC_URL)")
 	contractID := fs.String("contract", envOr("ASSAY_CONTRACT_ID", registry.DefaultContractID),
 		"registry contract id (env ASSAY_CONTRACT_ID)")
-	network := registryNetworkFlags(fs, os.Stderr)
+	network := registryNetworkFlags(fs, d.stderr)
 	scanNetwork := verifyScanNetwork(fs)
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -480,17 +483,16 @@ func runVerify(args []string) error {
 		if *differentialEnabled {
 			return fmt.Errorf("verify -bundle cannot run -differential: a bundle has no live scan to re-derive flags from")
 		}
-		code, err := verifyBundle(*bundlePath, *asJSON, os.Stdout)
+		code, err := verifyBundle(*bundlePath, *asJSON, d.stdout)
 		if err != nil {
 			// A bundle that cannot be read or parsed is not a mismatch: no
 			// claim could be checked at all. It gets the same exit code as an
 			// unverifiable scan so a script never reads "broken archive" as
 			// "the attestation disagrees".
-			fmt.Fprintln(os.Stderr, "assay:", err)
-			os.Exit(exitUnverifiable)
+			return &commandExitError{code: exitUnverifiable, err: err}
 		}
 		if code != exitSuccess {
-			os.Exit(code)
+			return &commandExitError{code: code}
 		}
 		return nil
 	}
@@ -516,7 +518,7 @@ func runVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	scanner := scan.NewWithOptions(cache())
+	scanner := d.scanner(nil, cache())
 	if hz != "" {
 		scanner.Horizon = horizon.New(hz)
 		scanner.Network = declared
@@ -527,7 +529,7 @@ func runVerify(args []string) error {
 			}
 		}
 	}
-	reader := newRegistryReader(*registryRPC, *contractID, *network)
+	reader := d.registryReader(*registryRPC, *contractID, *network)
 	res, verdict := verifyAsset(ctx, asset, *maxAge, time.Now(),
 		scanner.ScanWithSubject,
 		reader, differentialRPC)
@@ -535,11 +537,11 @@ func runVerify(args []string) error {
 		return verdict
 	}
 
-	if err := writeVerifyResult(os.Stdout, res, *asJSON); err != nil {
+	if err := writeVerifyResult(d.stdout, res, *asJSON); err != nil {
 		return err
 	}
 	if code := verifyExitCode(res); code != exitSuccess {
-		os.Exit(code)
+		return &commandExitError{code: code}
 	}
 	return nil
 }

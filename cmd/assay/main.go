@@ -69,6 +69,10 @@ type commandDeps struct {
 	// serve starts the HTTP API. It is injected so dispatch can be tested
 	// without binding a port.
 	serve func([]string, *slog.Logger) error
+	// registryReader builds the on-chain reader verify compares a scan with,
+	// for an RPC URL, a registry contract and a registry network. It is
+	// injected so verify can run without a chain.
+	registryReader func(rpcURL, contract, network string) registryReader
 }
 
 // defaultDeps wires the real production sources.
@@ -79,8 +83,9 @@ func defaultDeps() commandDeps {
 		scan: func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
 			return scan.New().Scan(ctx, a)
 		},
-		scanner: newScanner,
-		serve:   runServe,
+		scanner:        newScanner,
+		serve:          runServe,
+		registryReader: newRegistryReader,
 	}
 }
 
@@ -215,7 +220,7 @@ func runWith(args []string, d commandDeps) error {
 	case "history":
 		return runHistory(args[1:], d)
 	case "verify":
-		return runVerify(args[1:])
+		return runVerify(args[1:], d)
 	case "diff":
 		return runDiff(args[1:], d)
 	case "registry-history":

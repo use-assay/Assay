@@ -273,7 +273,7 @@ pubnet deployment would key the same assets under their pubnet SAC addresses.
 
 Scanner output and on-chain state, read back after the fact:
 
-```
+```console
 $ ./assay attestation -raw USDZ-GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR
 3	6	ca9b13a66f3a0a4b43d66dea29a505658447e08eee200d2bdb5e66aa1065fb4d
 

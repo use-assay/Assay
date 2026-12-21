@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -515,7 +517,7 @@ func TestVerifyAndRegistryHistoryShareRegistryFlags(t *testing.T) {
 	t.Cleanup(func() { flagSetOutput = old })
 
 	// Check flags registered by verify on -h
-	_ = runVerify([]string{"-h"})
+	_ = runVerify([]string{"-h"}, commandDeps{stderr: io.Discard})
 	verifyHelp := buf.String()
 	buf.Reset()
 
@@ -534,5 +536,58 @@ func TestVerifyAndRegistryHistoryShareRegistryFlags(t *testing.T) {
 		if !strings.Contains(historyHelp, flag) {
 			t.Errorf("registry-history does not register registry flag %s", flag)
 		}
+	}
+}
+
+// TestRunVerifyExitCodes runs the whole command, not only verifyAsset: every
+// outcome but agreement must reach main as a non-zero exit code, with the
+// verdict on the injected stdout.
+func TestRunVerifyExitCodes(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "")
+	t.Setenv("ASSAY_STELLAREXPERT_URL", "")
+	t.Setenv("ASSAY_SCAN_NETWORK", "")
+	old := http.DefaultTransport
+	http.DefaultTransport = docUpstream{t}
+	t.Cleanup(func() { http.DefaultTransport = old })
+
+	for _, tc := range []struct {
+		name    string
+		change  func(*OnChainSafety) *OnChainSafety
+		want    int
+		verdict string
+	}{
+		{"agree", func(c *OnChainSafety) *OnChainSafety { return c }, exitSuccess, "AGREE"},
+		{"stale", func(c *OnChainSafety) *OnChainSafety { c.AttestedAt = 1; return c }, exitStale, "STALE"},
+		{"mismatch", func(c *OnChainSafety) *OnChainSafety { c.Severity++; return c }, exitMismatch, "MISMATCH"},
+		{"absent", func(*OnChainSafety) *OnChainSafety { return nil }, exitAbsent, "ABSENT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			d := docExampleDeps(&out, io.Discard)
+			read := d.registryReader("", "", "")
+			d.registryReader = func(string, string, string) registryReader {
+				return func(a mechanics.Asset) (*OnChainSafety, error) {
+					chain, err := read(a)
+					if err != nil {
+						return nil, err
+					}
+					return tc.change(chain), nil
+				}
+			}
+			got := exitSuccess
+			if err := runWith([]string{"verify", "-max-age", "3600", docAsset}, d); err != nil {
+				var exitErr *commandExitError
+				if !errors.As(err, &exitErr) {
+					t.Fatalf("err = %v, want a commandExitError", err)
+				}
+				got = exitErr.code
+			}
+			if got != tc.want {
+				t.Errorf("exit = %d, want %d", got, tc.want)
+			}
+			if !strings.HasPrefix(out.String(), tc.verdict+": ") {
+				t.Errorf("output = %q, want it to start with %s", out.String(), tc.verdict)
+			}
+		})
 	}
 }
