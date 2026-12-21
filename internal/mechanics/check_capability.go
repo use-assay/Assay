@@ -54,6 +54,33 @@ func (c CapabilityCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		return f, nil
 	}
 
+	// CAP-0035: auth_clawback_enabled requires auth_revocable. A record with
+	// clawback set and revocable unset cannot exist on the ledger, so either
+	// copy having that combination indicates a broken, lagging, or hostile source.
+	assetImpossible := s.Stat.Flags.AuthClawbackEnabled && !s.Stat.Flags.AuthRevocable
+	accountImpossible := s.Issuer != nil && s.Issuer.Flags.AuthClawbackEnabled && !s.Issuer.Flags.AuthRevocable
+	if assetImpossible || accountImpossible {
+		source := "asset record"
+		if assetImpossible && accountImpossible {
+			source = "asset and account records"
+		} else if accountImpossible {
+			source = "account record"
+		}
+		assetURL := horizonAssetURL(s.Asset)
+		accountURL := horizonAccountURL(s.Asset.Issuer)
+		f.Severity = Unevaluated
+		f.Undetermined = true
+		f.Reasoning = fmt.Sprintf(
+			"Protocol-impossible issuer flag combination (CAP-0035): auth_clawback_enabled is set without auth_revocable on the %s (asset URL: %s, account URL: %s).",
+			source, assetURL, accountURL,
+		)
+		f.Evidence = append(f.Evidence,
+			Evidence{URL: assetURL},
+			Evidence{URL: accountURL},
+		)
+		return f, nil
+	}
+
 	// Horizon publishes the issuer's authorization flags twice: on the asset
 	// record and on the issuer account. Reading one of two available copies and
 	// never comparing them is an unforced gap in a tool whose entire output is a
