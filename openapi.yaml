@@ -134,6 +134,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/scan/batch:
+    post:
+      summary: Scan a batch of assets
+      description: >-
+        Accepts up to 50 assets and scans at most 4 at once. Results stay in
+        request order. Every item is answered independently: a failed asset
+        returns an error in its result without failing the batch. Each item
+        consumes one token from the configured scan rate limiter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchRequest'
+      responses:
+        '200':
+          description: One report or error for every requested asset.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+        '400':
+          description: Invalid JSON, missing assets, or more than 50 assets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
   /api/v1/history:
     get:
       summary: Read an asset's recorded observations and derived transitions
@@ -449,6 +478,36 @@ components:
           type: string
           enum: [undetermined, unevaluated, stale, inconsistent, partial_check_set, scan_failed]
           description: Machine-readable refusal kind; present when attestable is false.
+    BatchRequest:
+      type: object
+      required: [assets]
+      properties:
+        assets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+          description: Asset identifiers in the order they should be returned.
+    BatchResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchResult'
+    BatchResult:
+      type: object
+      required: [asset]
+      properties:
+        asset:
+          type: string
+          description: The requested asset identifier.
+        report:
+          $ref: '#/components/schemas/Report'
+        error:
+          $ref: '#/components/schemas/Error'
     Error:
       type: object
       required: [error, code]

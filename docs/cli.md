@@ -7,7 +7,8 @@ scripts can ask for a tab-separated `-raw` form where one exists. `verify` and
 
 ```
 usage:
-  assay scan CODE-ISSUER|C...     classify one asset and print the report as JSON
+  assay scan [-format json|text] [-holder G...] CODE-ISSUER|C...
+                                  classify one asset and print the report
                                   (a C... SAC address is resolved via Stellar RPC)
   assay attestation CODE-ISSUER   print the on-chain attest() arguments for one asset
   assay verify [-json] [-max-age SECS] [-differential [-rpc URL]]
@@ -58,6 +59,8 @@ contract's name() is read through Stellar RPC and accepted only if re-deriving
 its SAC address reproduces the input.
 
 The scan command additionally accepts:
+  -format json|text       output JSON (default) or a human-readable summary
+  -holder G...            add the holder's trustline exposure to the report
   -record DIR             save every upstream response into DIR with a
                           manifest, for later -replay
   -replay DIR             serve every upstream response from a recording;
@@ -209,6 +212,21 @@ each, and the evidence every conclusion is attributed to.
 
 ```
 ./assay scan CODE-ISSUER              # the findings and reasoning
+```
+
+Use `-format text` for a short human-readable summary, or leave the format at
+its default `json` for the complete report:
+
+```
+./assay scan -format text CODE-ISSUER
+./assay scan -format json CODE-ISSUER
+```
+
+Add `-holder G...` (or `M...`, or `C...`) to include that account's
+trustline exposure under the report's `exposure` key:
+
+```
+./assay scan -holder G... CODE-ISSUER
 ```
 
 The network's native asset is not scannable: it has no issuer account, so
