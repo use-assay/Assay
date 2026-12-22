@@ -646,6 +646,11 @@ components:
         error:
           type: string
           description: Human-readable description of the problem.
+        request_id:
+          type: string
+          description: >-
+            The request identifier, also sent in X-Request-Id. Present only on
+            internal_error, so the caller can quote it to an operator.
         code:
           type: string
           description: >-
@@ -663,6 +668,7 @@ components:
             - upstream_unavailable
             - rate_limited
             - network_not_configured
+            - internal_error
     Severity:
       type: string
       description: >-

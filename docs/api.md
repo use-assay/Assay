@@ -132,6 +132,7 @@ the message text.
 | `account_not_found` | The account does not exist on the ledger. |
 | `upstream_unavailable` | A required upstream call (Horizon, StellarExpert, Stellar RPC) failed. |
 | `rate_limited` | The client has exceeded a rate limit (exposure always; scan when configured); see `Retry-After`. |
+| `internal_error` | The server hit an unexpected fault (a recovered panic). The body also carries `request_id`, the value of the `X-Request-Id` header; quote it to an operator. |
 
 ## Conventions
 
