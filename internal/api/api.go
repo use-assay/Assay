@@ -245,7 +245,7 @@ func (s *Server) Handler() http.Handler {
 			allowed[path] = method
 		}
 	}
-	return s.withObservability(s.withCacheControl(s.withCORS(s.withAPIErrors(mux, allowed))))
+	return s.withObservability(s.withRecover(s.withCacheControl(s.withCORS(s.withAPIErrors(mux, allowed)))))
 }
 
 // Meta is the body of GET /api/v1/meta. It lets a client — the embedded UI in
@@ -368,6 +368,7 @@ const (
 	codeMissingParam     = "missing_param"
 	codeUpstreamUnavail  = "upstream_unavailable"
 	codeRateLimited      = "rate_limited"
+	codeInternal         = "internal_error"
 )
 
 // maxAgeSecsLimit is the largest max_age_secs accepted. It keeps the seconds to
@@ -378,6 +379,9 @@ const maxAgeSecsLimit = 1 << 31
 type errorBody struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
+	// RequestID is set only on internal_error, where the caller has nothing else
+	// to quote to an operator. Every response also carries it in X-Request-Id.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 func apiErr(code, message string) errorBody {

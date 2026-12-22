@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 )
 
@@ -150,4 +152,63 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withRecover turns a handler panic into the documented JSON error body. Without
+// it the server's own recovery closes the connection, and the client sees a
+// transport error instead of a body it can branch on. It sits inside
+// withObservability so the response already carries X-Request-Id and the log
+// line carries the same identifier.
+func (s *Server) withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sw := &startedWriter{ResponseWriter: w}
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler { //nolint:errorlint // net/http compares this sentinel by identity.
+				panic(rec)
+			}
+			s.loggerFrom(r.Context()).Error("handler panic", "panic", rec, "stack", string(debug.Stack()))
+			if sw.started {
+				// Headers are gone (an SSE stream, say); a second body would
+				// corrupt it. Closing the connection is the only honest signal.
+				panic(http.ErrAbortHandler)
+			}
+			body := apiErr(codeInternal, "internal error")
+			body.RequestID = RequestID(r.Context())
+			writeJSON(w, http.StatusInternalServerError, body)
+		}()
+		next.ServeHTTP(sw, r)
+	})
+}
+
+// startedWriter records whether the response has begun, which decides whether
+// withRecover can still send an error body.
+type startedWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *startedWriter) WriteHeader(status int) {
+	w.started = true
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *startedWriter) Write(p []byte) (int, error) {
+	w.started = true
+	n, err := w.ResponseWriter.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("api: write response: %w", err)
+	}
+	return n, nil
+}
+
+// Flush keeps the SSE handler's http.Flusher assertion working through the wrapper.
+func (w *startedWriter) Flush() {
+	w.started = true
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
