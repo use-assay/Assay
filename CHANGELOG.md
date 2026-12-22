@@ -167,6 +167,10 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-22 — JSON error body for a handler panic.** A recovered panic now
+  answers `500` with the documented error shape, the new code `internal_error`
+  and a `request_id` matching `X-Request-Id`, instead of a closed connection
+  ([#805](https://github.com/use-assay/Assay/issues/805)).
 - **2026-12-21 — `Retry-After` on refused requests.** The `429` from
   `GET /api/v1/events` and the `503` from `GET /readyz` now carry an integer
   `Retry-After`, in seconds, and `openapi.yaml` declares it
