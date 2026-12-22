@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,7 +91,8 @@ func TestPanicAfterWriteAbortsConnection(t *testing.T) {
 		panic("late")
 	}))
 	defer func() {
-		if rec := recover(); rec != http.ErrAbortHandler {
+		rec := recover()
+		if err, ok := rec.(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
 			t.Fatalf("recovered %v, want http.ErrAbortHandler", rec)
 		}
 	}()
