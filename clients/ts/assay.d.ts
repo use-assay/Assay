@@ -815,11 +815,13 @@ export interface components {
         Error: {
             /** @description Human-readable description of the problem. */
             error: string;
+            /** @description The request identifier, also sent in X-Request-Id. Present only on internal_error, so the caller can quote it to an operator. */
+            request_id?: string;
             /**
              * @description Stable machine-readable identifier for the error type. Consumers should branch on this field, not on the error message.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "missing_param" | "invalid_asset" | "invalid_holder" | "invalid_param" | "asset_not_found" | "account_not_found" | "upstream_unavailable" | "rate_limited" | "network_not_configured";
+            code: "not_found" | "method_not_allowed" | "missing_param" | "invalid_asset" | "invalid_holder" | "invalid_param" | "asset_not_found" | "account_not_found" | "upstream_unavailable" | "rate_limited" | "network_not_configured" | "internal_error";
         };
         /**
          * @description The severity level name. The order is part of the contract: a level never renumbers within a schema version (docs/api-versioning.md). "unevaluated" means the issuer flags were never read and is never a permissive answer.
