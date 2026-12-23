@@ -26,7 +26,11 @@ func runHistory(args []string, d commandDeps) error {
 	guarantee := fs.Bool("guarantee", false, "exit non-zero when there is no history")
 	raw := fs.Bool("raw", false, "print only the history, tab-separated, for scripting")
 	serverURL := fs.String("server", "", "fetch history from a running assay server (e.g. http://localhost:8080)")
+	timeout := timeoutFlag(fs)
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := checkTimeout("history", "timeout", *timeout); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -38,7 +42,7 @@ func runHistory(args []string, d commandDeps) error {
 		return fmt.Errorf("history: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	var hist []historyEntry

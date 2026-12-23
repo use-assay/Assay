@@ -8,7 +8,7 @@ import (
 )
 
 func TestHTTPServerWriteTimeoutCoversHandlerDeadlines(t *testing.T) {
-	srv := newHTTPServer(":0", http.NotFoundHandler())
+	srv := newHTTPServer(":0", http.NotFoundHandler(), api.DefaultScanTimeout)
 	wantMinimum := api.DefaultExposureTimeout + serverWriteTimeoutMargin
 	if srv.WriteTimeout < wantMinimum {
 		t.Fatalf("WriteTimeout = %s, want at least %s", srv.WriteTimeout, wantMinimum)

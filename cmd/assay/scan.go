@@ -53,7 +53,11 @@ func runScan(args []string, d commandDeps) error {
 	holder := fs.String("holder", "",
 		"holder account to add trustline exposure for (G..., M..., or C...)")
 	format := fs.String("format", "json", "output format: json or text")
+	timeout := timeoutFlag(fs)
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := checkTimeout("scan", "timeout", *timeout); err != nil {
 		return err
 	}
 	if *format != "json" && *format != "text" {
@@ -133,10 +137,10 @@ func runScan(args []string, d commandDeps) error {
 	defer finish()
 
 	if batchInputs != nil {
-		return runScanInputs(batchInputs, *parallel, d, scanFn, scanner, assetLists(), cache())
+		return runScanInputs(batchInputs, *parallel, *timeout, d, scanFn, scanner, assetLists(), cache())
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	input := fs.Arg(0)
@@ -292,7 +296,7 @@ func readScanInputs(path string) ([]string, error) {
 	return inputs, nil
 }
 
-func runScanInputs(inputs []string, parallel int, d commandDeps, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner, lists []string, opts scan.Options) error {
+func runScanInputs(inputs []string, parallel int, timeout time.Duration, d commandDeps, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner, lists []string, opts scan.Options) error {
 	if scanner == nil {
 		scanner = d.scanner(lists, opts)
 	}
@@ -309,7 +313,7 @@ func runScanInputs(inputs []string, parallel int, d commandDeps, scanFn func(con
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				results[i] = scanOneFrom(inputs[i], scanFn, scanner)
+				results[i] = scanOneFrom(inputs[i], timeout, scanFn, scanner)
 			}
 		}()
 	}
@@ -335,8 +339,8 @@ func runScanInputs(inputs []string, parallel int, d commandDeps, scanFn func(con
 	return nil
 }
 
-func scanOneFrom(line string, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner) scanLineResult {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func scanOneFrom(line string, timeout time.Duration, scanFn func(context.Context, mechanics.Asset) (*mechanics.Report, error), scanner *scan.Scanner) scanLineResult {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var (
 		asset mechanics.Asset

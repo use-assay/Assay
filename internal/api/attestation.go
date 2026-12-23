@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/horizon"
@@ -47,7 +46,7 @@ func (s *Server) handleAttestation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), s.scanTimeout())
 	defer cancel()
 
 	rep, scanErr := ns.scanner.ScanWithHolder(ctx, asset, "")

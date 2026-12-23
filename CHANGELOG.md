@@ -167,6 +167,12 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-23 — configurable scan timeout.** `assay scan`, `attestation`
+  and `history` take `-timeout D` (default `30s`, the previous fixed value),
+  applied to every asset of a `scan` batch, and `assay serve` takes
+  `-scan-timeout D` for `/api/v1/scan` and `/api/v1/attestation` requests. A
+  zero or negative value is a usage error (exit 2)
+  ([#757](https://github.com/use-assay/Assay/issues/757)).
 - **2026-12-22 — multi-asset `scan`, and the default network in `/api/v1/meta`.**
   `assay scan` accepts several positional assets and `-f FILE` (an alias for
   `-from`); like `-from`, a batch prints one NDJSON line per asset in input

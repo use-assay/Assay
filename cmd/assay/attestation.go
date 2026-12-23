@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/bundle"
@@ -25,14 +24,18 @@ func runAttestation(args []string, d commandDeps) error {
 		"render the preimage under this encoding: v1, v2, v3, v4 or a full assay-evidence-vN line (default: the one the report binds)")
 	bundleOut := fs.String("bundle", "",
 		"also write an offline verification bundle (raw source bytes, report, preimage, digest) to this path")
+	timeout := timeoutFlag(fs)
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := checkTimeout("attestation", "timeout", *timeout); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
 		return usagef("attestation takes exactly one asset (CODE-ISSUER)")
 	}
 	// The encoding is validated before the live scan: a mistyped version is a
-	// usage error, and discovering it after a 30-second fetch would waste the
+	// usage error, and discovering it after a long fetch would waste the
 	// fetch and muddy the error.
 	if *preimageVersion != "" {
 		if _, err := attest.NormalizePreimageVersion(*preimageVersion); err != nil {
@@ -57,7 +60,7 @@ func runAttestation(args []string, d commandDeps) error {
 	// Set the env var so that scan.New() picks it up.
 	os.Setenv("ASSAY_HORIZON_URL", hz) // nolint:errcheck
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	scanFn := scanFuncFor(assetLists(), cache(), d)

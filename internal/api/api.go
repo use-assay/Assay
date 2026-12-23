@@ -87,6 +87,10 @@ type Server struct {
 	// at GET /metrics. Nil-safe: the handlers treat a nil Metrics as
 	// "nothing counted", never as a crash.
 	Metrics *Metrics
+	// ScanTimeout bounds each /api/v1/scan and /api/v1/attestation request
+	// (#757); assay serve -scan-timeout sets it. Zero or negative uses
+	// DefaultScanTimeout.
+	ScanTimeout time.Duration
 	// Verifier is the built in-browser bundle verifier GET /verify loads from
 	// VerifierPath (#631). Nil serves the page with a 404 for the module, which
 	// the page explains; assay serve -verifier-dir sets it.
@@ -446,7 +450,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 	scanner := ns.scanner
 
-	ctx, cancel := context.WithTimeout(r.Context(), DefaultScanTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), s.scanTimeout())
 	defer cancel()
 
 	// A CODE-ISSUER input is parsed locally; a C… contract input is resolved
@@ -762,4 +766,12 @@ func (s *Server) scanStatusFor(report *mechanics.Report, err error) int {
 		return http.StatusBadGateway
 	}
 	return http.StatusOK
+}
+
+// scanTimeout is the deadline for one scan or attestation request.
+func (s *Server) scanTimeout() time.Duration {
+	if s.ScanTimeout > 0 {
+		return s.ScanTimeout
+	}
+	return DefaultScanTimeout
 }
