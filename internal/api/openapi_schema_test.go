@@ -61,6 +61,9 @@ func TestOpenAPISchemasMatchHandlerEmittedFields(t *testing.T) {
 		{"NetworkMetrics", reflect.TypeOf(NetworkMetrics{})},
 		// The version metadata the embedded UI checks before rendering.
 		{"Meta", reflect.TypeOf(Meta{})},
+		// The check catalogue clients label findings with (#761).
+		{"Checks", reflect.TypeOf(checksResponse{})},
+		{"CheckInfo", reflect.TypeOf(CheckInfo{})},
 	} {
 		t.Run(tc.schema, func(t *testing.T) {
 			documented := schemaProperties(t, doc, tc.schema)

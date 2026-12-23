@@ -90,6 +90,7 @@ go run ./cmd/assay serve -addr :8080 -history /var/lib/assay/history.jsonl
 | --- | --- |
 | `/` | The single-file UI |
 | `/api/v1/meta` | The report schema and route version the server speaks |
+| `/api/v1/checks` | Every check the scanner runs, with its description |
 | `/api/v1/scan?asset=CODE-ISSUER` | Scan one asset |
 | `/api/v1/history?asset=CODE-ISSUER` | Recorded observations and transitions |
 | `/api/v1/exposure?account=G...` | Per-asset exposure for one account |

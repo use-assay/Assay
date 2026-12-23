@@ -22,6 +22,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Meta'
+  /api/v1/checks:
+    get:
+      summary: List the checks the scanner runs
+      description: >-
+        Every check the server's scanner runs, once each, in check-ID order
+        (the order reports and preimages bind). The list is built from the
+        scanner's own check table, so a client can label a report's findings
+        with the scanner's descriptions instead of copying docs/checks.md.
+        A check has no fixed severity: severity is decided per scan from the
+        issuer's flags and reputation, and is reported on each Finding.
+      responses:
+        '200':
+          description: The scanner's checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Checks'
   /api/v1/scan:
     get:
       summary: Scan an asset
@@ -1387,6 +1404,37 @@ components:
           type: string
         probe_url:
           type: string
+    Checks:
+      type: object
+      description: The body of GET /api/v1/checks.
+      required: [checks]
+      properties:
+        checks:
+          type: array
+          description: Every check the scanner runs, once each, sorted by id.
+          items:
+            $ref: '#/components/schemas/CheckInfo'
+    CheckInfo:
+      type: object
+      description: One check the scanner runs.
+      required: [id, description, inputs]
+      properties:
+        id:
+          type: string
+          description: >-
+            The stable check identifier carried in a report's check_set and
+            in each Finding's check field.
+          example: capability
+        description:
+          type: string
+          description: What the check concludes, and what it does not.
+        inputs:
+          type: array
+          items:
+            type: string
+          description: >-
+            The scan subject fields the check reads (for example "Stat" or
+            "Toml"), which name the sources it depends on.
     Meta:
       type: object
       description: The body of GET /api/v1/meta.

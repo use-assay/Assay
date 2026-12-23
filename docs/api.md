@@ -221,6 +221,31 @@ still be told apart by the build that produced them. The embedded UI calls this 
 rendering and refuses to render a report whose `schema_version` it does not
 know, showing a reload prompt instead.
 
+### `GET /api/v1/checks`
+
+Lists every check the server's scanner runs, once each, sorted by `id` — the
+order a report's `check_set` and the evidence preimage use:
+
+```json
+{
+  "checks": [
+    {
+      "id": "capability",
+      "description": "Maps the issuer's authorization flags to a capability severity: …",
+      "inputs": ["Asset", "HorizonURL", "Issuer", "IssuerFetchedAt", "IssuerLedger", "Network", "Stat", "StatFetchedAt", "StatLedger"]
+    },
+    …
+  ]
+}
+```
+
+The list is built from the scanner's own check table at request time, so a
+client labelling a report's findings reads the same `id` and description the
+scanner uses (the text `assay checks` prints) instead of copying
+[checks.md](checks.md). `inputs` names the scan subject fields the check reads,
+which are the sources it depends on. A check has no fixed severity: severity
+is decided per scan and reported on each finding.
+
 ### `GET /api/v1/scan?asset=CODE-ISSUER`
 
 Scans an asset and returns its capability report. Each successful scan also

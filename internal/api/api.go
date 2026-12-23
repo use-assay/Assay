@@ -161,6 +161,7 @@ func NewServer(log *slog.Logger) *Server {
 // the same list to hold openapi.yaml to the surface the server actually serves.
 var Routes = []string{
 	"GET /api/v1/meta",
+	"GET /api/v1/checks",
 	"GET /api/v1/scan",
 	"POST /api/v1/scan/batch",
 	"GET /api/v1/history",
@@ -216,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 
 	handlers := map[string]http.HandlerFunc{
 		"GET /api/v1/meta":        s.handleMeta,
+		"GET /api/v1/checks":      s.handleChecks,
 		"GET /api/v1/scan":        scanHandler,
 		"POST /api/v1/scan/batch": s.handleBatchScan,
 		"GET /api/v1/history":     s.handleHistory,

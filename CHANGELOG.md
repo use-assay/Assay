@@ -167,6 +167,12 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-23 — `GET /api/v1/checks`.** A read-only endpoint lists every
+  check the server's scanner runs, once each in check-ID order, with its `id`,
+  `description` and `inputs`, built from the scanner's own check table so
+  clients no longer copy descriptions from `docs/checks.md`. Documented in
+  `openapi.yaml` and the TypeScript types
+  ([#761](https://github.com/use-assay/Assay/issues/761)).
 - **2026-12-23 — `scan -fail-on`.** `assay scan -fail-on
   low|medium|high|critical` exits 3 when the severity is at or above the
   level, and `-fail-on-undetermined` exits 3 when any check could not reach a
