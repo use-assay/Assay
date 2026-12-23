@@ -167,6 +167,13 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-23 — `scan -fail-on`.** `assay scan -fail-on
+  low|medium|high|critical` exits 3 when the severity is at or above the
+  level, and `-fail-on-undetermined` exits 3 when any check could not reach a
+  conclusion. The report is still printed; an unevaluated severity fails any
+  threshold; batch lines that trip the gate carry `"exit_code": 3`. Usage (2)
+  and upstream (4) codes are unchanged
+  ([#756](https://github.com/use-assay/Assay/issues/756)).
 - **2026-12-23 — configurable scan timeout.** `assay scan`, `attestation`
   and `history` take `-timeout D` (default `30s`, the previous fixed value),
   applied to every asset of a `scan` batch, and `assay serve` takes

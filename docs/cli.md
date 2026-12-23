@@ -68,6 +68,10 @@ The scan command additionally accepts:
                           reaching the network
   -timeout D              deadline for each scan (default 30s; must be
                           positive)
+  -fail-on LEVEL          exit 3 when the severity is at or above LEVEL (low,
+                          medium, high or critical); an unevaluated severity
+                          always fails
+  -fail-on-undetermined   exit 3 when any check could not reach a conclusion
 
 The attestation command additionally accepts:
   -preimage-version V     render the preimage under encoding V (v1, v2, v3,
@@ -292,6 +296,29 @@ Every command that takes an asset — `scan`, `attestation`, `history`,
 or attested from the CLI. A credit asset whose code merely happens to be XLM
 (`XLM-G…`) is scanned as the ordinary asset it is.
 
+### Failing a pipeline with `-fail-on`
+
+`-fail-on LEVEL` makes `scan` exit 3 when the report's severity is at or above
+`LEVEL` — `low`, `medium`, `high` or `critical` — so a CI job can stop on a
+risky asset without parsing the JSON:
+
+```sh
+./assay scan -fail-on high CODE-ISSUER; echo $?
+```
+
+The report is still printed in full, and the reason goes to stderr. An
+`unevaluated` severity (the issuer's flags were never read) fails any
+threshold, because nothing shows it is below one. `-fail-on-undetermined`
+also exits 3 when any check could not reach a conclusion (`"undetermined":
+true`); without it, an undetermined check alone does not fail the gate. Both
+flags work with `-format text`, several positional assets and `-from`; in a
+batch, each line that trips the gate keeps its report and gets
+`"exit_code": 3`. Usage errors (2), upstream failures (4) and undetermined
+scans that produced no report (5) keep their codes.
+
+Exit code 3 also means "not found". The two are told apart by the output: a
+not-found asset prints no report, while a tripped gate always prints one.
+
 ### Scanning many assets with `-from`
 
 `assay scan -from PATH` (or `-from -` for stdin) reads one asset per line,
@@ -307,7 +334,8 @@ across assets. Output is NDJSON in the same order as the input:
 A malformed line is reported in its own object with `exit_code: 2` and does not
 abort the run. The process exit code is 0 when every line succeeded, otherwise
 the most severe class seen, using this precedence (highest first):
-`5` undetermined, `4` upstream unavailable, `3` not found, `2` usage/malformed
+`5` undetermined, `4` upstream unavailable, `3` not found or `-fail-on`
+tripped, `2` usage/malformed
 line, `1` generic failure. `-record` works with `-from` and writes all
 upstream responses into the one directory. `-from` cannot be combined with a
 positional asset.
@@ -718,7 +746,7 @@ repo pins, and reports `OK` or `MISMATCH` for each.
 | 0 | Success. |
 | 1 | Generic failure: the command ran but could not deliver a result. |
 | 2 | Usage error: the command or its arguments cannot be used as given — an unknown command, a missing or malformed `CODE-ISSUER`, or an identifier naming the native asset, which is never scannable. |
-| 3 | Not found: the asset or attestation does not exist on the ledger. |
+| 3 | Not found: the asset or attestation does not exist on the ledger. Also `scan -fail-on` / `-fail-on-undetermined` tripping, with the report printed; see [Failing a pipeline](#failing-a-pipeline-with--fail-on). |
 | 4 | Upstream unavailable: a source the scan depends on could not be reached. |
 | 5 | Undetermined: the scan ran, but a source outage or an inconsistency left no verdict to report. |
 

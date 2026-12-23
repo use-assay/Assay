@@ -23,6 +23,12 @@ const (
 	exitUnknown     = 5
 )
 
+// exitThresholdMet is scan's exit code when -fail-on or -fail-on-undetermined
+// trips (#756). It shares 3 with exitMissing, as the issue asked: a not-found
+// asset prints no report, a tripped gate always prints one, so a script can
+// tell them apart by whether a report was written.
+const exitThresholdMet = 3
+
 // usageError marks an error caused by how the command was invoked rather than
 // by what it found: an unknown subcommand, the wrong number of arguments, an
 // undefined flag. It carries the exit-code classification structurally, so

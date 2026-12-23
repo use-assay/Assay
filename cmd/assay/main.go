@@ -136,6 +136,10 @@ The scan command additionally accepts:
                           reaching the network
   -timeout D              deadline for each scan (default 30s; must be
                           positive)
+  -fail-on LEVEL          exit 3 when the severity is at or above LEVEL (low,
+                          medium, high or critical); an unevaluated severity
+                          always fails
+  -fail-on-undetermined   exit 3 when any check could not reach a conclusion
 
 The attestation command additionally accepts:
   -preimage-version V     render the preimage under encoding V (v1, v2, v3,
