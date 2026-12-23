@@ -355,6 +355,46 @@ func TestLatestLedgerFromRootFallback(t *testing.T) {
 	}
 }
 
+func TestLatestLedgerFallbackUsesAnsweringEndpoint(t *testing.T) {
+	// The first endpoint fails the asset request but still answers its root
+	// with a different ledger. The freshness figure must describe the
+	// endpoint that served the record, not the first one in the list.
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"history_latest_ledger":111}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(first.Close)
+
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"history_latest_ledger":222}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "/assets") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(horizonAssets("AQUA", "GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA")))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(second.Close)
+
+	c := horizon.NewWithBaseURLs([]string{first.URL, second.URL})
+	stat, err := c.Asset(context.Background(), "AQUA", "GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA")
+	if err != nil {
+		t.Fatalf("Asset: %v", err)
+	}
+	if stat.LatestLedger != 222 {
+		t.Errorf("stat.LatestLedger = %d, want 222 from the answering endpoint", stat.LatestLedger)
+	}
+}
+
 func TestAssetDecodesRestrictedCountsAndBalancesFromRecordedFixture(t *testing.T) {
 	// Recorded Horizon /assets payload from internal/mechanics/testdata/xrp-clear-unlocked/asset.json,
 	// with a non-zero maintain-liabilities leg added in a second subtest so both
