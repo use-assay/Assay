@@ -5,7 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/use-assay/assay/internal/version"
 )
 
 func TestMetricsJSONDefault(t *testing.T) {
@@ -101,6 +105,20 @@ func TestMetricsNonPrometheusAcceptDefaultsToJSON(t *testing.T) {
 	}
 }
 
+// stripBuildInfo removes the assay_build_info block. Its values depend on how
+// the test binary was built, so the golden comparisons pin the counter and
+// gauge output only; TestMetricsBuildInfoPrometheus checks the build block.
+func stripBuildInfo(body string) string {
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(body, "\n") {
+		if strings.Contains(line, "assay_build_info") {
+			continue
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
 func TestMetricsPrometheusGolden(t *testing.T) {
 	srv := NewServer(nil)
 
@@ -149,8 +167,8 @@ assay_scheduler_failures_total 0
 		t.Fatalf("failed to read response body: %v", err)
 	}
 
-	if string(body) != expectedGolden {
-		t.Errorf("unexpected Prometheus exposition output.\nGot:\n%s\nWant:\n%s", string(body), expectedGolden)
+	if got := stripBuildInfo(string(body)); got != expectedGolden {
+		t.Errorf("unexpected Prometheus exposition output.\nGot:\n%s\nWant:\n%s", got, expectedGolden)
 	}
 }
 
@@ -180,8 +198,38 @@ assay_scheduler_last_success_age_seconds -1
 assay_scheduler_failures_total 0
 `
 
-	body := rec.Body.String()
+	body := stripBuildInfo(rec.Body.String())
 	if body != expectedEmpty {
 		t.Errorf("unexpected empty Prometheus output.\nGot:\n%s\nWant:\n%s", body, expectedEmpty)
+	}
+}
+
+func TestMetricsBuildInfoPrometheus(t *testing.T) {
+	srv := NewServer(nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/metrics?format=prometheus", nil)
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+	re := regexp.MustCompile(`^assay_build_info\{version="([^"]*)",commit="([^"]*)",network="([^"]*)"\} 1$`)
+	var found []string
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		found = append(found, m[3])
+		if m[1] != version.Report() {
+			t.Errorf("build_info version = %q, want %q", m[1], version.Report())
+		}
+		if m[2] != version.Commit() {
+			t.Errorf("build_info commit = %q, want %q", m[2], version.Commit())
+		}
+	}
+	if len(found) != 1 || found[0] != "pubnet" {
+		t.Fatalf("expected one assay_build_info series for network pubnet, got networks %v in:\n%s", found, rec.Body.String())
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/use-assay/assay/internal/version"
 )
 
 // Counters, not histograms, and stdlib only. The issue's invariant is no new
@@ -312,6 +314,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if wantsPrometheus(r) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
+		writeBuildInfo(w, s.scanners())
 		writePrometheusMetrics(w, body.Networks, body.SchedulerLastStartAgeSeconds, body.SchedulerLastSuccessAgeSeconds, body.SchedulerFailures)
 		return
 	}
@@ -350,6 +353,21 @@ func escapePrometheusLabelValue(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// writeBuildInfo renders assay_build_info, one series per configured network,
+// so a scrape job covering testnet and pubnet instances can tell which build
+// and which network a time series came from. The value is always 1; the
+// information is carried by the labels.
+func writeBuildInfo(w io.Writer, networks []networkScanner) {
+	_, _ = fmt.Fprintln(w, "# HELP assay_build_info Build identity: scanner version and commit, per network the server answers.")
+	_, _ = fmt.Fprintln(w, "# TYPE assay_build_info gauge")
+	ver := escapePrometheusLabelValue(version.Report())
+	commit := escapePrometheusLabelValue(version.Commit())
+	for _, ns := range networks {
+		_, _ = fmt.Fprintf(w, "assay_build_info{version=\"%s\",commit=\"%s\",network=\"%s\"} 1\n",
+			ver, commit, escapePrometheusLabelValue(NetworkName(ns.network)))
+	}
 }
 
 // writePrometheusMetrics renders the counters, one series per (network,
