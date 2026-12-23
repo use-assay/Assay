@@ -171,10 +171,10 @@ test-coverage-floor: ## Test the coverage floor check against fixture logs
 sbom: build ## Print the CycloneDX SBOM of a local ./assay build
 	go run ./cmd/sbom ./$(BINARY)
 
-# Runs each fuzz target for FUZZTIME. CI runs a short 30s per target; this
+# Runs each fuzz target for FUZZTIME. CI runs a short 20s per target; this
 # target is for longer manual passes: make fuzz FUZZTIME=10m
 fuzz: ## Discover and run every fuzz target for FUZZTIME each (default 5m)
-	./scripts/fuzz.sh "$(FUZZTIME)"
+	./scripts/fuzz.sh "$(FUZZTIME)" $(if $(FUZZ_FILTER),--filter "$(FUZZ_FILTER)",)
 
 fmt: ## Format the Go source with gofmt
 	gofmt -w .

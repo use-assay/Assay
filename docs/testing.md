@@ -400,6 +400,25 @@ the script refuses a recording that no longer reproduces every state, and the
 recording's README lists the few entries that are constructed rather than
 recorded.
 
+## Fuzzing Go targets
+
+`make test` replays every committed fuzz seed corpus, while `make fuzz`
+discovers and fuzzes every `Fuzz*` target in the module using the same script
+CI runs ([`scripts/fuzz.sh`](../scripts/fuzz.sh)):
+
+```sh
+make fuzz                                         # all discovered targets, 5m each
+make fuzz FUZZTIME=30s                            # all targets with a shorter budget
+make fuzz FUZZTIME=1m FUZZ_FILTER=FuzzParseAsset  # filter by package or target
+./scripts/fuzz.sh --list                          # print discovered "<package> <target>" pairs
+```
+
+To run a single target directly with `go test`:
+
+```sh
+go test ./internal/scan/ -run '^$' -fuzz '^FuzzParseAsset$' -fuzztime 1m
+```
+
 ## Sequence fuzzing the registry contract
 
 The registry's Rust tests cover each entrypoint alone. `assay-contracts/fuzz`
