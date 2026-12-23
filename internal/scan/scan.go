@@ -561,7 +561,14 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 			sacCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			sacAdminAttemptedAt = s.now()
-			admin, err := sacadmin.New(sacAdminURL).Admin(sacCtx, sacAddr)
+			// The read goes through the scanner's RPC client like every
+			// other Stellar RPC call, so -record captures it and -replay
+			// answers it instead of letting it reach the live network.
+			client := sacadmin.New(sacAdminURL)
+			if s.RPC != nil {
+				client.HTTP = s.RPC
+			}
+			admin, err := client.Admin(sacCtx, sacAddr)
 			if err != nil {
 				// This is not an SEP-1-style HTTP status, so the raw error is
 				// recorded rather than flattened through CanonicalFailure.

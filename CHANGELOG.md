@@ -167,6 +167,13 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-23 — testnet `-record`/`-replay` covers the SAC admin read.**
+  The Soroban RPC read of an asset's SAC admin used its own HTTP client, so
+  `assay scan -network testnet -record` did not capture it and `-replay` let
+  it reach the live network. It now goes through the scanner's RPC client. A
+  committed testnet recording (`internal/scan/testdata/testnet/`) runs a full
+  testnet scan offline in `go test ./internal/scan/`
+  ([#752](https://github.com/use-assay/Assay/issues/752)).
 - **2026-12-23 — `GET /api/v1/checks`.** A read-only endpoint lists every
   check the server's scanner runs, once each in check-ID order, with its `id`,
   `description` and `inputs`, built from the scanner's own check table so
