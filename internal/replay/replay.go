@@ -46,6 +46,11 @@ const (
 	ManifestName = recording.ManifestName
 )
 
+// maxBodyBytes caps how much of one response the Recorder will read and keep.
+// A live service returning more than this is refused rather than buffered in
+// memory and written to disk.
+const maxBodyBytes = 64 << 20
+
 // key identifies a request the way the replayer matches it: method and full
 // URL. Everything a fetcher varies on in Assay is in the URL.
 func key(method, url string) string { return method + " " + url }
@@ -105,10 +110,16 @@ func (r *Recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("replay: forward request %s: %w", req.URL, err)
 	}
-	body, err := io.ReadAll(resp.Body)
+	// Read one byte past the cap so an oversized body is detectable rather
+	// than silently truncated into a recording that looks complete.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	_ = resp.Body.Close()
 	if err != nil {
 		return nil, fmt.Errorf("replay: read response body for %s: %w", req.URL, err)
+	}
+	if len(body) > maxBodyBytes {
+		return nil, fmt.Errorf("replay: response body for %s exceeds %d bytes, refusing to record it",
+			req.URL, maxBodyBytes)
 	}
 	// The caller gets the body back exactly as it was, from a fresh reader:
 	// recording must be invisible to the fetcher decoding it.

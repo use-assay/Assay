@@ -313,6 +313,32 @@ func TestReplayRefusesPartialOrForeignRecordings(t *testing.T) {
 	})
 }
 
+// A body over the cap must fail the recording instead of being buffered and
+// written to disk. The body is one byte over the 64 MiB cap. The cap is
+// spelled out here so this test compiles on a tree without the constant.
+func TestRecorderRefusesOversizedBody(t *testing.T) {
+	dir := t.TempDir()
+	const cap = 64 << 20
+	huge := strings.Repeat("x", cap+1)
+	stub := &stubTransport{responses: map[string]stubResponse{
+		"GET " + sourceURL: {200, contentType, huge, nil},
+	}}
+	rec, err := NewRecorder(dir, stub)
+	if err != nil {
+		t.Fatalf("NewRecorder: %v", err)
+	}
+	resp, err := rec.RoundTrip(mustRequest(t, sourceURL))
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("oversized body was recorded; the recorder must refuse it")
+	}
+	if !strings.Contains(err.Error(), "exceeds") {
+		t.Errorf("error does not say the body is too large: %v", err)
+	}
+}
+
 // TestRecorderIsTransparentUnderHTTPServer exercises the recorder through a
 // real HTTP round trip (headers, chunked bodies, trailers-free JSON) the way
 // the fetchers will drive it.
