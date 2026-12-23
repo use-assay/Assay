@@ -471,16 +471,21 @@ func (c *Client) doGETWithRetry(ctx context.Context, baseURL, path string, recor
 
 // LatestLedger returns the latest ledger sequence from Horizon's root endpoint (GET /).
 func (c *Client) LatestLedger(ctx context.Context) (int64, error) {
-	var root struct {
-		HistoryLatestLedger int64 `json:"history_latest_ledger"`
-		CoreLatestLedger    int64 `json:"core_latest_ledger"`
-	}
 	// Try each URL in BaseURLs, falling back to BaseURL.
 	var urls []string
 	if len(c.BaseURLs) > 0 {
 		urls = c.BaseURLs
 	} else {
 		urls = []string{c.BaseURL}
+	}
+	return c.latestLedger(ctx, urls)
+}
+
+// latestLedger asks each URL in order for its latest ledger sequence.
+func (c *Client) latestLedger(ctx context.Context, urls []string) (int64, error) {
+	var root struct {
+		HistoryLatestLedger int64 `json:"history_latest_ledger"`
+		CoreLatestLedger    int64 `json:"core_latest_ledger"`
 	}
 	for i, baseURL := range urls {
 		resp, err := c.doGETWithRetry(ctx, baseURL, "/", false)
@@ -556,7 +561,17 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 
 		ledgerSeq := parseLatestLedger(resp.Header)
 		if ledgerSeq == 0 && path != "/" && path != "" {
-			if rootSeq, err := c.LatestLedger(ctx); err == nil && rootSeq > 0 {
+			// Ask the endpoint that served this record first, so the
+			// freshness figure describes the data actually used. The
+			// remaining endpoints are only a fallback.
+			ordered := make([]string, 0, len(urls))
+			ordered = append(ordered, baseURL)
+			for _, u := range urls {
+				if u != baseURL {
+					ordered = append(ordered, u)
+				}
+			}
+			if rootSeq, err := c.latestLedger(ctx, ordered); err == nil && rootSeq > 0 {
 				ledgerSeq = rootSeq
 			}
 		}
