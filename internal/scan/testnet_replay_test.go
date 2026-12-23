@@ -2,6 +2,7 @@ package scan_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -107,7 +108,11 @@ func (h *hostCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 	h.mu.Lock()
 	h.hits[req.URL.Host]++
 	h.mu.Unlock()
-	return h.next.RoundTrip(req)
+	resp, err := h.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("replay %s: %w", req.URL, err)
+	}
+	return resp, nil
 }
 
 func (h *hostCounter) count(host string) int {

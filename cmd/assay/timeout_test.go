@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,13 +22,21 @@ import (
 func deadlineDeps(t *testing.T) (commandDeps, *time.Duration, *int) {
 	t.Helper()
 	d, _, _, _ := deps(testReport(), nil)
-	var remaining time.Duration
-	calls := 0
+	var (
+		mu        sync.Mutex
+		remaining time.Duration
+		calls     int
+	)
+	// Batch scans run on -parallel workers, so the record is locked; the
+	// caller reads it only after runWith has returned.
 	record := func(ctx context.Context) {
+		mu.Lock()
+		defer mu.Unlock()
 		calls++
 		deadline, ok := ctx.Deadline()
 		if !ok {
-			t.Fatal("scan context has no deadline")
+			t.Error("scan context has no deadline")
+			return
 		}
 		remaining = time.Until(deadline)
 	}
