@@ -12,6 +12,14 @@ name: Automerge
 # run (a GitHub rule against workflow loops). To get that run, add a repo
 # secret AUTOMERGE_TOKEN (a fine-grained PAT or GitHub App token with
 # contents, pull requests, issues and actions write access).
+#
+# NOTE: GitHub blocks pull_request_target on public repositories by default
+# unless an Actions policy allows it. A blocked run ends in startup_failure
+# with no jobs and the annotation "GitHub restricts `pull_request_target` on
+# public repositories by default. To allow the event trigger, configure an
+# Actions policy." See
+# docs/automerge.md#actions-policy-for-pull_request_target
+# https://github.com/use-assay/Assay/blob/main/docs/automerge.md#actions-policy-for-pull_request_target
 
 on:
   pull_request_target:
