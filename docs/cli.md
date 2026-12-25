@@ -43,6 +43,8 @@ Commands that scan also accept:
   -cache-blocklist-ttl D   reuse a blocklist answer for D (0 disables)
   -cache-asset-ttl D       reuse an asset metadata answer for D (0 disables)
   -no-cache                re-fetch curated sources and asset lists on every scan
+  -skip-network-check      skip the Horizon root network_passphrase check at
+                           startup (for offline replay; host-based checks still run)
 
 Commands that scan the live ledger (scan, attestation, history, serve) accept:
   -network NAME            pubnet (default), testnet or a passphrase with a Horizon URL

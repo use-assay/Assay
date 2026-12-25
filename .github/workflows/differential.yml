@@ -1,16 +1,32 @@
 name: Differential
 
-# Weekly independent re-derivation of the issuer flags for every attested
-# asset (issue #302). This is the scheduled counterpart to
-# `assay verify -differential`: it compares Horizon's reading with Soroban
-# RPC's, through different protocols, servers and encodings.
+# Weekly independent re-derivation of the issuer flags (issues #302, #799).
+# This is the scheduled counterpart to `assay verify -differential`: it compares
+# Horizon's reading with Soroban RPC's, through different protocols, servers and
+# encodings.
 #
-# The rule is the one docs/differential.md states: agreement is the only pass,
-# disagreement is a failure, and inconclusive (one or both sides produced no
-# reading) is a warning. This job is deliberately NOT on the PR path: it
-# depends on live third-party sources, so running it per-PR would make CI
-# flaky for reasons unrelated to the change under review. See CONTRIBUTING.md
-# ("Reproducibility job") for the same decision applied to hashes.
+# Two matrix legs run independently (fail-fast: false):
+#   - pubnet:  checks every attested asset in docs/deployment.md (unchanged
+#              behavior and tracking issue title "Differential").
+#   - testnet: checks one pinned testnet issuer with non-trivial flags
+#              (USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5,
+#              Circle's testnet USDC — auth_revocable=true, 200k+ accounts,
+#              already referenced in Assay testdata fixtures) against
+#              https://soroban-testnet.stellar.org.
+#
+# Both legs verify the network passphrase before comparing; a passphrase
+# mismatch ALWAYS fails (exit 1) and opens a tracking issue. A real flag
+# disagreement ALWAYS fails (exit 1) on either leg and opens a tracking issue.
+# On the testnet leg only, a transient RPC/Horizon outage (exit 3) or a missing
+# pinned asset after a testnet reset (exit 4) is reported as SKIPPED with a
+# warning annotation and step summary, exits 0, and does NOT open a failure
+# issue. See docs/differential.md ("Scheduled testnet leg") for how to refresh
+# the pin after a testnet reset.
+#
+# This job is deliberately NOT on the PR path: it depends on live third-party
+# sources, so running it per-PR would make CI flaky for reasons unrelated to
+# the change under review. See CONTRIBUTING.md ("Reproducibility job") for the
+# same decision applied to hashes.
 on:
   schedule:
     # Weekly, Monday 07:00 UTC — after the reproducibility run at 06:00.
@@ -25,9 +41,28 @@ permissions:
 
 jobs:
   differential:
-    name: Differential
+    name: ${{ matrix.job_name }}
     runs-on: ubuntu-latest
-    # Ten live assets, each with a scan, a registry read and an RPC read.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job_name: Differential
+            network: pubnet
+            mode: attested
+            asset: ""
+            rpc: ""
+            notify_workflow: Differential
+          - job_name: Differential (testnet)
+            network: testnet
+            mode: pinned
+            # Verified on 2026-12-23: auth_revocable=true, 206,205 authorized
+            # accounts, home_domain=centre.io. Refresh after a testnet reset.
+            asset: USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+            rpc: https://soroban-testnet.stellar.org
+            notify_workflow: Differential (testnet)
+    # Ten live assets on pubnet (one pinned asset on testnet), each with a scan,
+    # a registry read and an RPC read.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +79,7 @@ jobs:
       # verified CLI archive used by the contract CI job so the scheduled scan
       # does not turn those assets into avoidable inconclusive results.
       - name: install stellar CLI
+        if: matrix.mode == 'attested'
         run: |
           set -eu
           version=30.1.0
@@ -57,44 +93,62 @@ jobs:
       - name: build assay
         run: go build -o assay ./cmd/assay
 
-      - name: re-derive flags for every attested asset
+      - name: re-derive flags
         id: check
+        env:
+          NETWORK: ${{ matrix.network }}
+          MODE: ${{ matrix.mode }}
+          ASSET: ${{ matrix.asset }}
+          RPC_URL: ${{ matrix.rpc }}
         run: |
           set +e
-          ./scripts/differential.sh 2>&1 | tee differential.log
+          args=()
+          if [ "$MODE" = "pinned" ]; then
+            args=(--network "$NETWORK" --asset "$ASSET" --rpc "$RPC_URL")
+          fi
+          ./scripts/differential.sh "${args[@]}" 2>&1 | tee differential.log
           rc=${PIPESTATUS[0]}
           set -e
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
 
           {
-            echo "### Differential"
+            echo "### Differential ($NETWORK)"
             echo
+            if [ "$rc" -eq 3 ]; then
+              echo "testnet leg skipped: RPC unavailable"
+              echo
+            elif [ "$rc" -eq 4 ]; then
+              echo "testnet leg skipped: pinned asset not found (testnet may have reset; refresh the pin in .github/workflows/differential.yml and docs/differential.md)"
+              echo
+            fi
             echo '```'
             cat differential.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Script exit codes: 0 agreement, 1 disagreement (or a script/table
-          # error), 2 inconclusive. A disagreement is the deterministic finding
-          # this job exists to surface and fails the run. Inconclusive is a
-          # warning with a green check: it must never read as a pass (the
-          # summary says INCONCLUSIVE, not PASS) and never as a hard failure
-          # (an upstream outage is not a disagreement).
+          # Script exit codes: 0 agreement, 1 disagreement / passphrase mismatch
+          # (or a script/table error), 2 inconclusive (pubnet), 3 testnet RPC
+          # outage (skipped), 4 testnet pinned asset missing (skipped).
           case "$rc" in
-            0) echo "::notice title=Differential::Every attested asset's flag readings agree." ;;
-            2) echo "::warning title=Differential::Inconclusive: one or both derivations produced no reading for at least one asset. Not a pass, not a failure; re-run when sources recover." ;;
-            *) echo "::error title=Differential::Disagreement or script error (exit $rc). Both ledger readings are in the log; investigate before choosing either."; exit 1 ;;
+            0) echo "::notice title=Differential ($NETWORK)::Every checked asset's flag readings agree." ;;
+            2) echo "::warning title=Differential ($NETWORK)::Inconclusive: one or both derivations produced no reading for at least one asset. Not a pass, not a failure; re-run when sources recover." ;;
+            3) echo "::warning title=Differential ($NETWORK)::testnet leg skipped: RPC unavailable. Not a pass, not a failure; re-run when testnet recovers." ;;
+            4) echo "::warning title=Differential ($NETWORK)::testnet leg skipped: pinned asset not found (likely after a testnet reset). Refresh the pinned asset in .github/workflows/differential.yml and docs/differential.md." ;;
+            *) echo "::error title=Differential ($NETWORK)::Disagreement, passphrase mismatch, or script error (exit $rc). Both ledger readings are in the log; investigate before choosing either."; exit 1 ;;
           esac
 
       # Scheduled-run visibility: a red scheduled run that nobody sees is the
       # same silence this job exists to end, one level up. One tracking issue
-      # per workflow: opened on failure, commented on while inconclusive, closed
-      # by the next green run. Push/PR runs are unaffected because this step is
-      # schedule-only.
+      # per leg (pubnet uses "Differential", testnet uses "Differential
+      # (testnet)"): opened on failure, commented on while inconclusive, closed
+      # by the next green run. Testnet skipped outcomes (rc 3 or 4) do not
+      # trigger the notifier so an outage or reset does not open a failure
+      # issue or silently close an existing one.
       - name: notify on scheduled failure
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.check.outputs.rc != '3' && steps.check.outputs.rc != '4' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTIFY_WORKFLOW: ${{ matrix.notify_workflow }}
         run: |
           if [ "${{ job.status }}" = "failure" ]; then
             outcome=failure
@@ -106,7 +160,7 @@ jobs:
 
           step_args=()
           if [ "${{ steps.check.outcome }}" = "failure" ]; then
-            step_args=(--step "re-derive flags for every attested asset")
+            step_args=(--step "re-derive flags")
           fi
 
           summary_args=()
@@ -115,7 +169,7 @@ jobs:
           fi
 
           ./scripts/notify-scheduled-failure.sh \
-            --workflow "${{ github.workflow }}" \
+            --workflow "$NOTIFY_WORKFLOW" \
             --outcome "$outcome" \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             "${step_args[@]}" "${summary_args[@]}"

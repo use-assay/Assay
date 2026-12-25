@@ -372,8 +372,10 @@ func TestDefaultDepsWired(t *testing.T) {
 // TestRunServeRejectsBadAddr covers runServe's own body without binding a real
 // port: an address that cannot be listened on returns an error.
 func TestRunServeRejectsBadAddr(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "")
+	hzURL := fakeHorizonRoot(t)
 	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-	if err := runServe([]string{"-addr", "bad::addr"}, log); err == nil {
+	if err := runServe([]string{"-addr", "bad::addr", "-network", "pubnet", "-horizon", hzURL}, log); err == nil {
 		t.Fatal("runServe accepted an unbindable address")
 	}
 }

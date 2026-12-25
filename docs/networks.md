@@ -26,6 +26,14 @@ network must be declared with `-network`. A `-network` that contradicts an SDF
 Horizon URL is refused at startup, and a network that cannot be named is an
 error rather than a guess.
 
+In addition to the hostname check, live scans fetch the Horizon root document
+(`GET <horizon-url>/`) once at startup and compare its `network_passphrase`
+with the declared network's passphrase. A mismatch, missing passphrase, or
+fetch failure fails fast before any scan runs, naming both values on mismatch.
+Pass `-skip-network-check` to skip only this passphrase fetch (for offline
+replay); it prints a warning to stderr and keeps the host-based check. `-replay`
+skips the fetch automatically without making a network request.
+
 `verify` and `registry-history` use `-registry-network` (default `testnet`) for the
 registry's network. `verify` also defaults its `-registry-rpc` to the SDF
 testnet endpoint.

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,23 @@ func waitForHealthz(t *testing.T, baseURL string) {
 	}
 }
 
+func fakeHorizonRoot(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 func TestServeRateLimiterFlagsDefaultOffAndLogLimits(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "")
+	hzURL := fakeHorizonRoot(t)
 	addr := freeLoopbackAddr(t)
 	var logBuf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logBuf, nil))
@@ -51,7 +68,7 @@ func TestServeRateLimiterFlagsDefaultOffAndLogLimits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- runServeContext(ctx, []string{"-addr", addr}, log)
+		errCh <- runServeContext(ctx, []string{"-addr", addr, "-network", "pubnet", "-horizon", hzURL}, log)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -87,6 +104,8 @@ func TestServeRateLimiterFlagsDefaultOffAndLogLimits(t *testing.T) {
 }
 
 func TestServeScanAndExposureRateLimiterFlagsEnforce429AndRetryAfter(t *testing.T) {
+	t.Setenv("ASSAY_HORIZON_URL", "")
+	hzURL := fakeHorizonRoot(t)
 	addr := freeLoopbackAddr(t)
 	var logBuf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logBuf, nil))
@@ -96,6 +115,8 @@ func TestServeScanAndExposureRateLimiterFlagsEnforce429AndRetryAfter(t *testing.
 	go func() {
 		errCh <- runServeContext(ctx, []string{
 			"-addr", addr,
+			"-network", "pubnet",
+			"-horizon", hzURL,
 			"-scan-rate", "5",
 			"-scan-burst", "10",
 			"-exposure-rate", "2",

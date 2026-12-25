@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,6 +44,8 @@ type exposureHorizonStub struct {
 	// blockAssets holds the /assets answer for these codes until the request
 	// is cancelled: the asset never finishes inside the page deadline.
 	blockAssets map[string]bool
+	// passphrase is served on GET /; empty defaults to horizon.PublicNet.
+	passphrase horizon.Network
 
 	mu          sync.Mutex
 	inFlight    int // /assets requests being answered right now
@@ -90,6 +93,12 @@ func (h *exposureHorizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	switch {
+	case r.URL.Path == "/":
+		pp := h.passphrase
+		if pp == "" {
+			pp = horizon.PublicNet
+		}
+		_, _ = fmt.Fprintf(w, `{"network_passphrase":%q}`, pp)
 	case strings.HasPrefix(r.URL.Path, "/assets"):
 		defer h.enterAssets()()
 		code := r.URL.Query().Get("asset_code")
@@ -497,7 +506,7 @@ func TestExposureFollowsTestnetNetwork(t *testing.T) {
 	srv.Scanner.Network = horizon.TestNet
 	srv.ExposureLimiter = api.NewRateLimiter(1000, 1000)
 
-	stub := &exposureHorizonStub{trustlines: []string{"TLAA", "TLBB"}}
+	stub := &exposureHorizonStub{trustlines: []string{"TLAA", "TLBB"}, passphrase: horizon.TestNet}
 	hSrv := httptest.NewServer(stub)
 	t.Cleanup(hSrv.Close)
 	srv.Scanner.Horizon.BaseURL = hSrv.URL

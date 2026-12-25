@@ -195,7 +195,7 @@ Testnet:
 ```sh
 ASSAY_NETWORK=testnet ./assay serve -addr 127.0.0.1:8080
 ./assay serve -network testnet -horizon https://horizon-testnet.stellar.org
-./assay serve -network testnet -horizon https://horizon.example.org
+./assay serve -network testnet -horizon https://horizon-testnet.example.org
 ```
 
 The last line is a private testnet Horizon: a non-SDF host needs `-network`.

@@ -105,6 +105,7 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 		"network to serve, as NAME or NAME=HORIZON_URL; repeat to serve several (pubnet, testnet, or a private "+
 			"passphrase with a URL). Default: the one the Horizon URL serves (env ASSAY_SCAN_NETWORK)")
 	cache := cacheFlags(fs)
+	skipNetworkCheck := skipNetworkCheckFlag(fs)
 	addr := fs.String("addr", ":8080", "listen address")
 	historyPath := fs.String("history", "",
 		"path to the observation history log (JSON Lines); empty keeps history in memory only")
@@ -233,6 +234,21 @@ func runServeContext(parentCtx context.Context, args []string, log *slog.Logger)
 	// Runs on every exit path, including a failed listen, so a recording is
 	// written whenever the server stops.
 	defer finishRecording()
+	if *skipNetworkCheck {
+		fmt.Fprintln(os.Stderr, "assay: warning: skipping Horizon network_passphrase check (-skip-network-check); evidence is not verified against the Horizon root document")
+		for _, sc := range scanners {
+			sc.SkipNetworkCheck = true
+		}
+	} else if *replayDir == "" {
+		verifyCtx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
+		for n, sc := range scanners {
+			if err := sc.Horizon.EnsureVerified(verifyCtx, n); err != nil {
+				cancel()
+				return fmt.Errorf("serve: verify Horizon network passphrase for %s: %w", api.NetworkName(n), err)
+			}
+		}
+		cancel()
+	}
 	// Set before srv.Handler(), which builds the readiness prober once and
 	// captures the registry prober then.
 	srv.RegistryStaleness = registryStalenessProber(*attestedPath, *registryRPC, *stalenessWindow)
@@ -360,6 +376,9 @@ func serveRecording(s *scan.Scanner, recordDir, replayDir string, log *slog.Logg
 			return func() {}, fmt.Errorf("serve: replay: %w", err)
 		}
 		wireTransport(s, rp)
+		// Replay mode serves recorded responses with no network access; skip the
+		// Horizon root passphrase fetch so recordings without "/" still replay.
+		s.SkipNetworkCheck = true
 		log.Info("serve: replaying upstream responses; the network is never reached", "dir", replayDir)
 		return func() {}, nil
 	}

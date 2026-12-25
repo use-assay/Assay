@@ -22,6 +22,7 @@ func runHistory(args []string, d commandDeps) error {
 	fs := newFlagSet("history")
 	assetLists := assetListFlags(fs)
 	network := networkFlag(fs, "")
+	skipNetworkCheck := skipNetworkCheckFlag(fs)
 	cache := cacheFlags(fs)
 	guarantee := fs.Bool("guarantee", false, "exit non-zero when there is no history")
 	raw := fs.Bool("raw", false, "print only the history, tab-separated, for scripting")
@@ -64,6 +65,7 @@ func runHistory(args []string, d commandDeps) error {
 			return err
 		}
 		d = declareNetwork(d, declare)
+		d = applySkipNetworkCheck(d, *skipNetworkCheck)
 		os.Setenv("ASSAY_HORIZON_URL", hz) // nolint:errcheck
 		report, err := scanFuncFor(assetLists(), cache(), d)(ctx, asset)
 		if err != nil {

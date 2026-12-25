@@ -21,7 +21,20 @@ func networkFixture(t *testing.T, horizonURL string, declared horizon.Network) *
 	t.Helper()
 	fs := newFakeSources(t)
 	if horizonURL == "" {
-		horizonURL = fs.horizon.URL
+		if declared != "" && declared != horizon.PublicNet {
+			hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"network_passphrase":"` + string(declared) + `"}`))
+					return
+				}
+				fs.horizon.Config.Handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(hz.Close)
+			horizonURL = hz.URL
+		} else {
+			horizonURL = fs.horizon.URL
+		}
 	}
 	sc := scan.New()
 	sc.Horizon.BaseURL = horizonURL
