@@ -566,7 +566,7 @@ Parameters:
 
 Response:
 
-- `account`, `total` (trustlines on the account), `limit` (page size applied),
+- `account`, `network`, `total` (trustlines on the account), `limit` (page size applied),
   `count` (assets in this page), and `next_cursor` — absent on the last page.
 - `assets[]`: per asset, `asset` (`code`/`issuer`), `severity`,
   `undetermined`, `undetermined_checks`, the `finding` from the holder-

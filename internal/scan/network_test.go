@@ -10,6 +10,7 @@ import (
 
 	"github.com/use-assay/assay/internal/attest"
 	"github.com/use-assay/assay/internal/horizon"
+	"github.com/use-assay/assay/internal/sac"
 	"github.com/use-assay/assay/internal/scan"
 )
 
@@ -187,5 +188,41 @@ func TestPrivateNetworkScan(t *testing.T) {
 	sc.Network = "Wrong Network"
 	if _, err := sc.Scan(context.Background(), asset); !errors.Is(err, horizon.ErrUnknownNetwork) {
 		t.Fatalf("wrong passphrase: %v", err)
+	}
+}
+
+// TestScanDerivesSACAddressForDeclaredNetwork verifies that ScanWithSubject
+// passes the scanner's declared network passphrase to SAC derivation so
+// testnet scans derive the testnet SAC address rather than pubnet's.
+func TestScanDerivesSACAddressForDeclaredNetwork(t *testing.T) {
+	asset := mustParse(t, "USDC-"+scanIssuer)
+
+	testScanner := networkFixture(t, "", horizon.TestNet)
+	_, testSub, err := testScanner.ScanWithSubject(context.Background(), asset)
+	if err != nil {
+		t.Fatalf("testnet ScanWithSubject: %v", err)
+	}
+	wantTestnet, err := sac.Address(asset.Code, asset.Issuer, string(horizon.TestNet))
+	if err != nil {
+		t.Fatalf("sac.Address testnet: %v", err)
+	}
+	if testSub.SACAddress != wantTestnet {
+		t.Fatalf("testnet SACAddress = %q, want %q", testSub.SACAddress, wantTestnet)
+	}
+
+	pubScanner := networkFixture(t, "", horizon.PublicNet)
+	_, pubSub, err := pubScanner.ScanWithSubject(context.Background(), asset)
+	if err != nil {
+		t.Fatalf("pubnet ScanWithSubject: %v", err)
+	}
+	wantPubnet, err := sac.Address(asset.Code, asset.Issuer, string(horizon.PublicNet))
+	if err != nil {
+		t.Fatalf("sac.Address pubnet: %v", err)
+	}
+	if pubSub.SACAddress != wantPubnet {
+		t.Fatalf("pubnet SACAddress = %q, want %q", pubSub.SACAddress, wantPubnet)
+	}
+	if testSub.SACAddress == pubSub.SACAddress {
+		t.Fatalf("testnet and pubnet SAC addresses must differ, both = %q", testSub.SACAddress)
 	}
 }

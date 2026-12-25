@@ -186,6 +186,7 @@ func exposureRequest(h http.Handler, query, remoteAddr string) *httptest.Respons
 // actually sees.
 type exposurePage struct {
 	Account    string `json:"account"`
+	Network    string `json:"network"`
 	Total      int    `json:"total"`
 	Limit      int    `json:"limit"`
 	Count      int    `json:"count"`
@@ -517,9 +518,15 @@ func TestExposureFollowsTestnetNetwork(t *testing.T) {
 	h := srv.Handler()
 
 	rec := exposureRequest(h, "/api/v1/exposure?account="+exposureAccount, "")
+	if got := rec.Header().Get("X-Assay-Network"); got != "testnet" {
+		t.Fatalf("X-Assay-Network = %q, want %q", got, "testnet")
+	}
 	page := decodeExposure(t, rec)
 	if page.Account != exposureAccount {
 		t.Fatalf("account = %q, want %q", page.Account, exposureAccount)
+	}
+	if page.Network != "testnet" {
+		t.Fatalf("page.Network = %q, want %q", page.Network, "testnet")
 	}
 	if page.Total != 2 || page.Count != 2 {
 		t.Fatalf("total/count = %d/%d, want 2/2", page.Total, page.Count)
