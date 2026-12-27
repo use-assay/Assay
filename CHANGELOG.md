@@ -167,6 +167,16 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-23 — Horizon `network_passphrase` check at startup and `-skip-network-check`.**
+  Live scans (`scan`, `attestation`, `history`, `verify`, and `serve`) now
+  fetch the Horizon root document (`GET <horizon-url>/`) once per endpoint
+  configuration at startup and verify its `network_passphrase` against the
+  declared network, in addition to the hostname check. Mismatches, missing
+  passphrases, oversized responses, and fetch errors fail fast, naming both the
+  declared network/passphrase and the reported value on mismatch. Pass
+  `-skip-network-check` to skip only this passphrase fetch (prints a warning to
+  stderr); `-replay` skips it automatically
+  ([#796](https://github.com/use-assay/Assay/issues/796)).
 - **2026-12-22 — CORS origin configurable.** `assay serve` accepts
   `-cors-origin` (default `*`, empty disables) to restrict cross-origin
   browser access to `/api/` paths; the policy is documented in

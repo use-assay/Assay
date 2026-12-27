@@ -227,6 +227,11 @@ type Scanner struct {
 	// mistake, it is a false attestation.
 	Network horizon.Network
 
+	// SkipNetworkCheck skips ONLY the Horizon root document network_passphrase
+	// fetch (for offline replay). The cheap host-based horizon.NetworkFor
+	// check still runs.
+	SkipNetworkCheck bool
+
 	// SACAdminRPC is the Soroban RPC endpoint used to read each asset's Stellar
 	// Asset Contract admin (#356). NewWithOptions seeds it from
 	// ASSAY_SAC_ADMIN_RPC_URL; the default rule is described below.
@@ -445,12 +450,12 @@ func (s *Scanner) Subject(ctx context.Context, a mechanics.Asset) (*mechanics.Su
 		return nil, err
 	}
 	private := network != horizon.PublicNet && network != horizon.TestNet
-	if private {
+	if !s.SkipNetworkCheck {
 		rootCtx, cancel := context.WithTimeout(ctx, s.fetchTimeout())
-		err := s.Horizon.VerifyPassphrase(rootCtx, network)
+		err := s.Horizon.EnsureVerified(rootCtx, network)
 		cancel()
 		if err != nil {
-			return nil, fmt.Errorf("scan: verify private Horizon: %w", err)
+			return nil, fmt.Errorf("scan: verify Horizon network passphrase: %w", err)
 		}
 	}
 	sub := &mechanics.Subject{

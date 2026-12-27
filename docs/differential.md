@@ -125,6 +125,40 @@ derivation over every attested asset in `docs/deployment.md` and follows the
 same rule: disagreement is a failure, inconclusive is a warning, agreement is
 the only pass.
 
+### Scheduled testnet leg
+
+The workflow runs a second matrix leg (`Differential (testnet)`) with
+`fail-fast: false` against `https://soroban-testnet.stellar.org` and a single
+pinned testnet issuer:
+
+- **Pinned asset:** `USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`
+- **Why chosen:** Already referenced in Assay's testnet fixtures, operated as a
+  long-lived testnet USDC issuer (`home_domain: centre.io`, 206,205 authorized
+  accounts on 2026-12-23), and carries non-trivial authorization flags
+  (`auth_revocable: true`, so bit `0x2` is exercised rather than all-false).
+- **Network confirmation:** Before comparing, `scripts/differential.sh`
+  confirms both Horizon's root `network_passphrase` and Soroban RPC's
+  `getNetwork` passphrase match `testnet` (`Test SDF Network ; September 2015`).
+  A passphrase mismatch always fails (exit 1) and opens a tracking issue
+  (`Scheduled workflow failure: Differential (testnet)`), because it is a
+  misconfiguration rather than an outage.
+- **Skipped outcomes (testnet only):**
+  - **Exit 3 (`RPC unavailable`):** connection refused, DNS failure, timeout,
+    HTTP 5xx, or HTTP 429 from Horizon or Soroban RPC. Reported with a warning
+    annotation and step summary (`testnet leg skipped: RPC unavailable`), exits
+    0, and does **not** open a failure issue.
+  - **Exit 4 (`pinned asset not found`):** the pinned issuer is absent on
+    testnet (most likely after a testnet reset). Reported loudly with a warning
+    annotation and step summary instructing maintainers to refresh the pin,
+    exits 0, and does **not** open a failure issue.
+- **Real disagreement:** always exits 1 on either leg and triggers the
+  scheduled-failure tracking issue.
+- **Refreshing after a testnet reset:** query `https://horizon-testnet.stellar.org/assets?asset_code=USDC`
+  (or another long-lived issuer with non-zero authorization flags), confirm
+  both `/accounts/<issuer>` and `/assets` exist, update `asset:` in
+  `.github/workflows/differential.yml`, and update the pin and verification date
+  here.
+
 ## Tests
 
 All in-package, no network:

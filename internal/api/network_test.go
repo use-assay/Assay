@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +32,24 @@ func steppingClock(start time.Time) func() time.Time {
 	}
 }
 
+// serveTestnetRoot makes a stub Horizon transport answer GET / with the
+// testnet passphrase while forwarding all other paths to the fixture host.
+func serveTestnetRoot(sc *scan.Scanner) {
+	baseRT := sc.Horizon.HTTP.Transport
+	sc.Horizon.HTTP.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/" {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"network_passphrase":"Test SDF Network ; September 2015"}`)),
+				Request:    req,
+			}, nil
+		}
+		return baseRT.RoundTrip(req)
+	})
+}
+
 // twoNetworkServer answers pubnet and testnet from one process, both replaying
 // the same fixture captures: the same CODE-ISSUER on two ledgers.
 func twoNetworkServer(t *testing.T) (*api.Server, http.Handler) {
@@ -42,6 +61,7 @@ func twoNetworkServer(t *testing.T) (*api.Server, http.Handler) {
 	// the base URL says, so only the network identity changes.
 	test.Horizon.BaseURL = horizon.DefaultTestnetURL
 	test.Network = horizon.TestNet
+	serveTestnetRoot(test)
 
 	pubHistory := history.New()
 	srv := &api.Server{
@@ -217,6 +237,7 @@ func TestSingleTestnetServerDefaultsToTestnet(t *testing.T) {
 	sc := goldenScanner(t, func() time.Time { return goldenClock })
 	sc.Horizon.BaseURL = horizon.DefaultTestnetURL
 	sc.Network = horizon.TestNet
+	serveTestnetRoot(sc)
 	srv := &api.Server{Scanner: sc, History: history.New(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h := srv.Handler()
 

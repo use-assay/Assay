@@ -3,7 +3,7 @@
 # when it rises more than that without this file being updated.
 # Regenerate with `make coverage-baseline` and commit the result; see
 # CONTRIBUTING.md ("Coverage").
-github.com/use-assay/assay/cmd/assay	84.6
+github.com/use-assay/assay/cmd/assay	84.9
 github.com/use-assay/assay/cmd/assay-attester	61.2
 github.com/use-assay/assay/cmd/assay-wasm	36.0
 github.com/use-assay/assay/cmd/attestfixture	64.5
@@ -22,7 +22,7 @@ github.com/use-assay/assay/internal/differential	86.6
 github.com/use-assay/assay/internal/eval	78.8
 github.com/use-assay/assay/internal/fixtures	76.2
 github.com/use-assay/assay/internal/history	84.8
-github.com/use-assay/assay/internal/horizon	70.9
+github.com/use-assay/assay/internal/horizon	77.9
 github.com/use-assay/assay/internal/horizon/horizondata	0.0
 github.com/use-assay/assay/internal/mechanics	94.0
 github.com/use-assay/assay/internal/registry	86.8
@@ -30,7 +30,7 @@ github.com/use-assay/assay/internal/replay	87.1
 github.com/use-assay/assay/internal/sac	95.6
 github.com/use-assay/assay/internal/sacadmin	57.9
 github.com/use-assay/assay/internal/sbom	93.6
-github.com/use-assay/assay/internal/scan	87.9
+github.com/use-assay/assay/internal/scan	88.0
 github.com/use-assay/assay/internal/sep1	90.7
 github.com/use-assay/assay/internal/sep1/sep1data	0.0
 github.com/use-assay/assay/internal/stellarexpert	81.1

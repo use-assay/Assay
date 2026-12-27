@@ -408,7 +408,7 @@ func soakHorizon(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/":
-		_, _ = io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, `{"network_passphrase":"Public Global Stellar Network ; September 2015"}`)
 	case strings.HasPrefix(r.URL.Path, "/assets"):
 		q := r.URL.Query()
 		_, _ = fmt.Fprintf(w, `{"_embedded":{"records":[{"asset_type":"credit_alphanum4","asset_code":%q,"asset_issuer":%q,%s}]}}`,

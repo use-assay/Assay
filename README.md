@@ -24,7 +24,10 @@ attested assets, and the live fail-closed checks.
 There is **no hosted `assay serve` instance**. Run it locally or from the
 container image ([docs/serving.md](docs/serving.md)); the decision and its
 prerequisites are recorded in
-[docs/public-instance.md](docs/public-instance.md).
+[docs/public-instance.md](docs/public-instance.md). Live scans verify the
+Horizon root document's `network_passphrase` once at startup against the
+declared network; pass `-skip-network-check` (for offline replay only) to skip
+that fetch with a warning on stderr. `-replay` skips it automatically.
 
 ## Why this exists
 

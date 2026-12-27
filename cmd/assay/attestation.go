@@ -17,6 +17,7 @@ func runAttestation(args []string, d commandDeps) error {
 	horizonFlag := fs.String("horizon", "",
 		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL)")
 	network := networkFlag(fs, "")
+	skipNetworkCheck := skipNetworkCheckFlag(fs)
 	cache := cacheFlags(fs)
 	preimage := fs.Bool("preimage", false, "include the canonical bytes evidence_hash commits to")
 	raw := fs.Bool("raw", false, "print only the attest() arguments, tab-separated, for scripting")
@@ -57,6 +58,7 @@ func runAttestation(args []string, d commandDeps) error {
 		return err
 	}
 	d = declareNetwork(d, declare)
+	d = applySkipNetworkCheck(d, *skipNetworkCheck)
 	// Set the env var so that scan.New() picks it up.
 	os.Setenv("ASSAY_HORIZON_URL", hz) // nolint:errcheck
 

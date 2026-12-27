@@ -21,6 +21,8 @@ func TestTestnetScanMarksReputationNotApplicable(t *testing.T) {
 
 	hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Test SDF Network ; September 2015"}`))
 		case "/assets":
 			_, _ = w.Write([]byte(`{"_embedded":{"records":[{"asset_type":"credit_alphanum4","asset_code":"ZZZ","asset_issuer":"` + issuer + `","flags":{"auth_required":false,"auth_revocable":false,"auth_immutable":false,"auth_clawback_enabled":false}}]}}`))
 		case "/accounts/" + issuer:

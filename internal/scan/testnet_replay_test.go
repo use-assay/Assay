@@ -39,6 +39,7 @@ func TestTestnetReplayScan(t *testing.T) {
 	t.Setenv("ASSAY_STELLAREXPERT_URL", "")
 
 	sc := scan.NewWithOptions(scan.DefaultOptions())
+	sc.SkipNetworkCheck = true
 	served := &hostCounter{next: rp, hits: map[string]int{}}
 	for _, c := range []*http.Client{sc.Horizon.HTTP, sc.Toml.HTTP, sc.Expert.HTTP, sc.Lists.HTTP, sc.RPC} {
 		c.Transport = served

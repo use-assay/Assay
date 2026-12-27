@@ -39,6 +39,8 @@ func newStubScanner(t *testing.T, cfg stubConfig) *scan.Scanner {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Latest-Ledger", "55678123")
 		switch {
+		case r.URL.Path == "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 		case r.URL.Path == "/assets":
 			if cfg.horizonAssetFail {
 				http.Error(w, "boom", http.StatusInternalServerError)

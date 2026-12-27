@@ -59,6 +59,8 @@ func horizonServing(assetCode, homeDomain string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 		case strings.HasPrefix(r.URL.Path, "/assets"):
 			_, _ = w.Write([]byte(usdcAssetRecord(assetCode)))
 		case strings.HasPrefix(r.URL.Path, "/accounts/"):

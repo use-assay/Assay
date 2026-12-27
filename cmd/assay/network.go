@@ -19,6 +19,42 @@ func networkFlag(fs *flag.FlagSet, def string) *string {
 		"network to scan: pubnet, testnet, or a private passphrase with -horizon (default: the one the Horizon URL serves)")
 }
 
+// skipNetworkCheckFlag registers -skip-network-check, which skips ONLY the
+// Horizon root document network_passphrase fetch (for offline replay).
+func skipNetworkCheckFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("skip-network-check", false,
+		"skip the Horizon root network_passphrase check at startup (for offline replay; host-based checks still run)")
+}
+
+// applySkipNetworkCheck configures d's scanners to skip the Horizon root
+// passphrase fetch and emits a clear warning to stderr so evidence produced
+// under the opt-out is visibly unverified.
+func applySkipNetworkCheck(d commandDeps, skip bool) commandDeps {
+	if !skip {
+		return d
+	}
+	if d.stderr != nil {
+		_, _ = fmt.Fprintln(d.stderr, "assay: warning: skipping Horizon network_passphrase check (-skip-network-check); evidence is not verified against the Horizon root document")
+	}
+	build := d.scanner
+	if build != nil {
+		d.scanner = func(lists []string, opts scan.Options) *scan.Scanner {
+			sc := build(lists, opts)
+			sc.SkipNetworkCheck = true
+			return sc
+		}
+		d.scan = func(ctx context.Context, a mechanics.Asset) (*mechanics.Report, error) {
+			sc := d.scanner(nil, scan.DefaultOptions())
+			return sc.Scan(ctx, a)
+		}
+		d.scanWithHolder = func(ctx context.Context, a mechanics.Asset, holder string) (*mechanics.Report, error) {
+			sc := d.scanner(nil, scan.DefaultOptions())
+			return sc.ScanWithHolder(ctx, a, holder)
+		}
+	}
+	return d
+}
+
 // selectNetwork reconciles -network with the Horizon URL. With no URL given,
 // the network chooses the SDF endpoint. When a custom (non-SDF) Horizon URL is
 // given without -network, startup fails rather than guessing pubnet.

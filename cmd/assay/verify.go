@@ -474,6 +474,7 @@ func runVerify(args []string, d commandDeps) error {
 		"registry contract id (env ASSAY_CONTRACT_ID)")
 	network := registryNetworkFlags(fs, d.stderr)
 	scanNetwork := verifyScanNetwork(fs)
+	skipNetworkCheck := skipNetworkCheckFlag(fs)
 	atLedger := fs.Uint64("at-ledger", 0,
 		"verify the issuer flags from the history archive checkpoint containing this ledger instead of a live scan")
 	archiveURL := fs.String("archive-url", envOr("ASSAY_ARCHIVE_URL", "https://history.stellar.org/prd/core-testnet/core_testnet_001"),
@@ -559,6 +560,7 @@ func runVerify(args []string, d commandDeps) error {
 	if err != nil {
 		return err
 	}
+	d = applySkipNetworkCheck(d, *skipNetworkCheck)
 	scanner := d.scanner(nil, cache())
 	if hz != "" {
 		scanner.Horizon = horizon.New(hz)

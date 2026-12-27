@@ -136,6 +136,9 @@ func (h *horizonStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 	case strings.HasPrefix(r.URL.Path, "/assets"):
 		w.Header().Set("Content-Type", "application/json")
 		code := r.URL.Query().Get("asset_code")

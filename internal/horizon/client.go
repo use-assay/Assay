@@ -6,6 +6,7 @@
 package horizon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,6 +88,27 @@ var ErrMultipleRecords = errors.New("horizon: multiple records returned for asse
 // explicitly instead.
 var ErrUnknownNetwork = errors.New("horizon: network cannot be determined from the base URL")
 
+// ErrNetworkPassphraseMismatch reports that a Horizon server's root document
+// advertises a different network_passphrase than the declared network.
+var ErrNetworkPassphraseMismatch = errors.New("horizon: network passphrase mismatch")
+
+// MaxRootBody bounds the size of a Horizon root document read during startup
+// passphrase verification. Real Horizon root documents are a few kilobytes.
+const MaxRootBody = 1 << 20
+
+// networkLabel returns a human-readable label naming both the short network
+// name (when known) and its full passphrase.
+func networkLabel(n Network) string {
+	switch n {
+	case PublicNet:
+		return fmt.Sprintf("pubnet (%q)", n)
+	case TestNet:
+		return fmt.Sprintf("testnet (%q)", n)
+	default:
+		return fmt.Sprintf("%q", n)
+	}
+}
+
 // ParseNetwork reads an operator's choice of network: "pubnet" (also
 // "public" or "mainnet"), "testnet", or a literal Stellar passphrase.
 func ParseNetwork(name string) (Network, error) {
@@ -115,25 +137,109 @@ func DefaultURLFor(n Network) string {
 	return ""
 }
 
-// VerifyPassphrase checks every candidate before a private scan can fail over
-// to it. The passphrase is read from Horizon, never sent in a request.
-func (c *Client) VerifyPassphrase(ctx context.Context, want Network) error {
-	urls := c.BaseURLs
-	if len(urls) == 0 {
-		urls = []string{c.BaseURL}
+// candidateURLs returns the configured Horizon endpoint list.
+func (c *Client) candidateURLs() []string {
+	if len(c.BaseURLs) > 0 {
+		return c.BaseURLs
 	}
-	for _, base := range urls {
-		client := &Client{BaseURL: strings.TrimRight(base, "/"), HTTP: c.HTTP, UserAgent: c.UserAgent}
+	return []string{c.BaseURL}
+}
+
+// EnsureVerified checks the Horizon root network_passphrase once for the
+// current (want, candidateURLs) pair. On subsequent calls with the same
+// declared network and endpoint list it returns nil without issuing another
+// HTTP request. Changing BaseURL/BaseURLs or want triggers a fresh check.
+// Failures are never cached.
+func (c *Client) EnsureVerified(ctx context.Context, want Network) error {
+	urlsKey := strings.Join(c.candidateURLs(), "\n")
+	c.verifiedMu.Lock()
+	already := c.verifiedNetwork == want && c.verifiedURLs == urlsKey
+	c.verifiedMu.Unlock()
+	if already {
+		return nil
+	}
+	return c.VerifyPassphrase(ctx, want)
+}
+
+// VerifyPassphrase fetches GET <url>/ for every candidate endpoint and verifies
+// that its network_passphrase matches want. It fails fast without retrying so a
+// mismatch or untrusted endpoint is never masked, enforces MaxRootBody on the
+// response read, and reuses c.HTTP (including its timeout and redirect policy)
+// and c.UserAgent.
+func (c *Client) VerifyPassphrase(ctx context.Context, want Network) error {
+	urls := c.candidateURLs()
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	ua := c.UserAgent
+	if ua == "" {
+		ua = defaultUserAgent
+	}
+	for _, rawBase := range urls {
+		base := strings.TrimRight(rawBase, "/")
+		if base == "" {
+			return fmt.Errorf("%w: no Horizon base URL configured (declared %s)", ErrUnknownNetwork, networkLabel(want))
+		}
+		target := base + "/"
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return fmt.Errorf("horizon: build root request for %s: %w", base, err)
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", ua)
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("horizon: fetch root %s: %w", base, err)
+		}
+		finalLabel := base
+		if resp.Request != nil && resp.Request.URL != nil {
+			if finalURL := resp.Request.URL.String(); finalURL != target {
+				finalLabel = fmt.Sprintf("%s (redirected to %s)", base, finalURL)
+			}
+		}
+		if resp.StatusCode != http.StatusOK {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxRootBody))
+			_ = resp.Body.Close()
+			return fmt.Errorf("horizon: root %s returned status %d (expected 200 to verify %s)",
+				finalLabel, resp.StatusCode, networkLabel(want))
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxRootBody+1))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return fmt.Errorf("horizon: read root %s: %w", finalLabel, readErr)
+		}
+		if len(body) > MaxRootBody {
+			return fmt.Errorf("horizon: root %s exceeded %d byte limit", finalLabel, MaxRootBody)
+		}
 		var root struct {
 			Passphrase Network `json:"network_passphrase"`
 		}
-		if err := client.get(ctx, "/", &root); err != nil {
-			return fmt.Errorf("read Horizon root: %w", err)
+		dec := json.NewDecoder(bytes.NewReader(body))
+		if err := dec.Decode(&root); err != nil {
+			return fmt.Errorf("horizon: decode root %s: %w", finalLabel, err)
+		}
+		var extra json.RawMessage
+		if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+			if err == nil {
+				err = errors.New("unexpected data after top-level value")
+			}
+			return fmt.Errorf("horizon: decode root %s: trailing data: %w", finalLabel, err)
+		}
+		if strings.TrimSpace(string(root.Passphrase)) == "" {
+			return fmt.Errorf("%w: Horizon root at %s returned an empty or missing network_passphrase (declared %s; verify -horizon / ASSAY_HORIZON_URL points at a Horizon server)",
+				ErrUnknownNetwork, finalLabel, networkLabel(want))
 		}
 		if root.Passphrase != want {
-			return fmt.Errorf("%w: network_passphrase at %s does not match the declared network", ErrUnknownNetwork, base)
+			return fmt.Errorf("%w: %w: Horizon at %s reports %q, but declared network is %s; point -horizon / ASSAY_HORIZON_URL at the matching Horizon or change -network",
+				ErrUnknownNetwork, ErrNetworkPassphraseMismatch, finalLabel, root.Passphrase, networkLabel(want))
 		}
 	}
+	c.verifiedMu.Lock()
+	c.verifiedNetwork = want
+	c.verifiedURLs = strings.Join(urls, "\n")
+	c.verifiedMu.Unlock()
 	return nil
 }
 
@@ -206,6 +312,10 @@ type Client struct {
 	// MaxRetryAfter caps how long the client waits on HTTP 429 before failing
 	// fast or moving to the next endpoint. Zero uses DefaultMaxRetryAfter.
 	MaxRetryAfter time.Duration
+
+	verifiedMu      sync.Mutex
+	verifiedNetwork Network
+	verifiedURLs    string
 }
 
 // New returns a Client for the given Horizon base URL, defaulting to pubnet.

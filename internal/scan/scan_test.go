@@ -207,6 +207,8 @@ func newFakeSources(t *testing.T) *fakeSources {
 		time.Sleep(horizonDelay)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 		case "/assets":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"_embedded": map[string]any{
@@ -636,6 +638,8 @@ func TestSubjectRecordsSkippedBlocklistWhenNoHomeDomain(t *testing.T) {
 	horizonSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 		case "/assets":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"_embedded": map[string]any{"records": []map[string]any{{

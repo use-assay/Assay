@@ -221,6 +221,8 @@ func goldenScanner(t testing.TB, now func() time.Time) *scan.Scanner {
 	horizonSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
 		case "/assets":
 			// The fixture is the single record Horizon embeds; the client
 			// reads it from the _embedded envelope, so the stub wraps it the

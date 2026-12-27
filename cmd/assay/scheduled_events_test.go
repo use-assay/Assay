@@ -34,7 +34,10 @@ func TestScheduledScanPublishesTransition(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/":
-			_ = json.NewEncoder(w).Encode(map[string]any{"history_latest_ledger": 123})
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"history_latest_ledger": 123,
+				"network_passphrase":    "Public Global Stellar Network ; September 2015",
+			})
 		case "/assets":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"_embedded": map[string]any{

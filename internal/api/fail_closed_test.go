@@ -58,7 +58,17 @@ func TestFailClosedNotFoundIsNotAScanResult(t *testing.T) {
 	const issuer = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
 
 	sc := scan.New()
-	sc.Horizon.BaseURL = newServer(t, http.StatusNotFound, "{}").URL
+	hz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"network_passphrase":"Public Global Stellar Network ; September 2015"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(hz.Close)
+	sc.Horizon.BaseURL = hz.URL
 	srv := &api.Server{Scanner: sc, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 	rec := httptest.NewRecorder()

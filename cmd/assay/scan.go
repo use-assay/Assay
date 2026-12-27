@@ -40,6 +40,7 @@ func runScan(args []string, d commandDeps) error {
 	horizonURL := fs.String("horizon", "",
 		"Horizon base URL to use for scanning (overrides ASSAY_HORIZON_URL)")
 	network := networkFlag(fs, "")
+	skipNetworkCheck := skipNetworkCheckFlag(fs)
 	cache := cacheFlags(fs)
 	recordDir := fs.String("record", "",
 		"save every upstream response into DIR for later -replay")
@@ -131,6 +132,7 @@ func runScan(args []string, d commandDeps) error {
 		return err
 	}
 	d = declareNetwork(d, declare)
+	d = applySkipNetworkCheck(d, *skipNetworkCheck)
 	// Set the env var so that scan.New() picks it up.
 	os.Setenv("ASSAY_HORIZON_URL", hz) // nolint:errcheck
 
@@ -402,6 +404,9 @@ func scanFuncForRecording(lists []string, opts scan.Options, d commandDeps, reco
 		return nil, func() {}, nil, fmt.Errorf("replay: %w", err)
 	}
 	wireTransport(scanner, rp)
+	// Replay mode serves recorded responses with no network access; skip the
+	// Horizon root passphrase fetch so recordings without "/" still replay.
+	scanner.SkipNetworkCheck = true
 	return scanner.Scan, func() {}, scanner, nil
 }
 
