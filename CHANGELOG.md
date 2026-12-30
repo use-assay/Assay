@@ -167,6 +167,12 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2026-12-30 — Missing StellarExpert asset metadata no longer makes a scan
+  `undetermined`.** The endpoint moved to a paid plan and answers HTTP 402, so
+  every pubnet scan reported `reputation` as undetermined and could not be
+  attested. The metadata never affected severity. Its failure is still recorded
+  as evidence and named in the reasoning. A failed directory or blocklist lookup
+  still leaves the scan undetermined.
 - **2026-12-22 — CORS origin configurable.** `assay serve` accepts
   `-cors-origin` (default `*`, empty disables) to restrict cross-origin
   browser access to `/api/` paths; the policy is documented in

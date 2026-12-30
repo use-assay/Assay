@@ -304,6 +304,17 @@ could not be read is recorded as failure evidence rather than as an absence, and
 does not mark the report `undetermined`, because it is not a source the verdict
 depends on.
 
+StellarExpert's asset metadata (supply, holder counts, published rating) follows
+the same rule: it is recorded as evidence, a failed lookup is recorded as failure
+evidence and named in the reasoning, and neither changes the verdict. Only the
+directory and the blocklist can escalate, so only those leave the check
+`undetermined` when they do not answer.
+
+StellarExpert began selling API plans in November 2026, and the metadata
+endpoint answers a request without a key with HTTP 402. The directory and blocklist
+lookups are on its
+[free list](https://gist.github.com/orbitlens/ea6986fdb653828846cb13ac6c2ef6ce).
+
 Everything it produces is `Evidence{Source, URL, Claim, RetrievedAt}` naming
 StellarExpert and the URL the claim came from. Attribution is structural: a
 check can only surface an outside claim by constructing an `Evidence`, so there
