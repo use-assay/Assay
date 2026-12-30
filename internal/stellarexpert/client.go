@@ -587,6 +587,11 @@ func (c *Client) get(ctx context.Context, target string, out any) (bool, error) 
 		if resp.StatusCode == http.StatusNotFound {
 			return false, nil
 		}
+		if resp.StatusCode == http.StatusPaymentRequired {
+			// The endpoint is on StellarExpert's paid plan and this request
+			// carries no key. Asking again gives the same answer.
+			return false, fmt.Errorf("stellarexpert: get %s: status %d", target, resp.StatusCode)
+		}
 		if resp.StatusCode == http.StatusTooManyRequests {
 			retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
 			if attempt == opts.Attempts-1 {
