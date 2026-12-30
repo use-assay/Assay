@@ -54,6 +54,11 @@ an upstream outage, or an encoder change merged since the last green run.
 Check `git log` for `internal/attest` and re-run once before classifying assets
 one by one.
 
+Before 2026-12-30 the asset metadata endpoint could also produce this message:
+it answers HTTP 402 without a paid key, and its absence used to make the check
+undetermined even when the directory was fine. An inconclusive line from before
+then says nothing about the asset.
+
 A specific common outage is `reputation could not complete`: every asset
 reports it when the StellarExpert directory endpoint is down or rate-limiting.
 That is Class A (inconclusive), not a code or evidence defect. Confirm the

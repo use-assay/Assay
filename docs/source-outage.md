@@ -9,7 +9,7 @@ either kind of outage as evidence about the asset itself.
 | State | What failed | Effect on scans | Effect on attestation |
 | --- | --- | --- | --- |
 | **valid** | All sources are reachable. | Scan completes with its normal findings. | A complete report can be attested, subject to the usual checks. |
-| **unavailable** | A consumed source such as StellarExpert is unreachable. | Scan completes, but is marked `undetermined`; the failed check and source error are reported. | Attestation is refused until the report is complete. |
+| **unavailable** | StellarExpert's directory or blocklist is unreachable. (Its asset metadata and asset lists are descriptive: a failure there is recorded, and the scan stays complete.) | Scan completes, but is marked `undetermined`; the failed check and source error are reported. | Attestation is refused until the report is complete. |
 | **invalid** | A ledger source (Horizon) is unreachable. | Scan stops with an error; no report is produced. | No attestation can be made from that scan. |
 
 For an unavailable result, look for `undetermined: true` and
