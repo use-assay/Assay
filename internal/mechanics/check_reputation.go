@@ -186,6 +186,9 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 	// Evidence so the choice is verifiable, and kept out of undetermined so a
 	// network property does not read as a source outage.
 	var notApplicable []string
+	// metadataMissing is set when the descriptive asset metadata did not
+	// answer, so the reasoning can say so.
+	metadataMissing := false
 
 	if reason := s.directoryNotApplicable(); reason != "" {
 		notApplicable = append(notApplicable, "stellar.expert/directory ("+reason+")")
@@ -250,8 +253,12 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 			RetrievedAt: NewCanonicalTime(s.ScannedAt),
 		})
 	} else if s.ExpertAssetErr != "" {
-		unreachable = append(unreachable, "the asset metadata")
-		undeterminedSources = append(undeterminedSources, "stellar.expert/asset")
+		// Recorded, but not a gap in the verdict. The metadata is supply,
+		// holder counts and a published rating: no value it could return
+		// changes this check's severity, so its absence cannot hide an
+		// escalation. Only the directory and the blocklist can escalate, and
+		// those still leave the finding undetermined when they do not answer.
+		metadataMissing = true
 		f.Evidence = append(f.Evidence, Evidence{
 			Source: "StellarExpert",
 			URL:    s.ExpertAssetURL,
@@ -469,7 +476,17 @@ func (c ReputationCheck) Run(_ context.Context, s *Subject) (Finding, error) {
 		return f, nil
 	}
 
-	if len(f.Evidence) == 0 {
+	if metadataMissing {
+		listNote = " StellarExpert's asset metadata (supply, holder counts and rating) " +
+			"was not retrievable. It is descriptive and never affects severity, so this " +
+			"result does not depend on it." + listNote
+	}
+
+	answered := len(f.Evidence)
+	if metadataMissing {
+		answered-- // the record of the failed lookup is not an answer
+	}
+	if answered == 0 {
 		f.Reasoning = "Curated sources were reachable and returned nothing for this " +
 			"issuer. That is the normal case and is not a positive signal: absence " +
 			"from a scam list is not evidence of safety." + listNote

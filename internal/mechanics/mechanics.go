@@ -357,10 +357,10 @@ type Subject struct {
 	// counters and the published rating) when it could be retrieved.
 	// ExpertAssetErr records why it could not, and ExpertAssetURL attributes
 	// either statement to the exact endpoint that made it. It is best-effort:
-	// an outage leaves ExpertAsset nil with a non-empty Err, the reputation
-	// check reports the gap as undetermined, and the scan itself still
-	// succeeds. The values are descriptive source data, never an Assay score,
-	// so they are evidence only and are not consulted by the severity rules.
+	// an outage leaves ExpertAsset nil with a non-empty Err, and the reputation
+	// check records the failure as evidence. The values are descriptive source
+	// data, never an Assay score, so they are not consulted by the severity
+	// rules and their absence does not make a finding undetermined.
 	//
 	// FetchedAt is when the endpoint answered; AttemptedAt is when it was
 	// asked, for failure evidence, which has no completion time to carry.

@@ -211,6 +211,25 @@ func TestRetry404IsNotRetried(t *testing.T) {
 	}
 }
 
+// TestRetry402IsNotRetried asserts that a paid endpoint is asked once: a
+// request without a key gets the same answer however often it is sent.
+func TestRetry402IsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusPaymentRequired)
+	}))
+	t.Cleanup(srv.Close)
+	c := stellarexpert.New(srv.URL)
+	_, err := c.Directory(context.Background(), "GBBS25EGYQPGEZCGCFBKG4OAGFXU6DSOQBGTHELLJT3HZXZJ34HWS6XV")
+	if err == nil || !strings.Contains(err.Error(), "402") {
+		t.Fatalf("err = %v, want one naming status 402", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("a 402 was requested %d times, want 1", n)
+	}
+}
+
 // TestRetryRetryAfterIsHonoured verifies the client respects the server's
 // Retry-After: it waits, then answers the subsequent request.
 func TestRetryRetryAfterIsHonoured(t *testing.T) {

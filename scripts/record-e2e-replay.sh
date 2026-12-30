@@ -81,14 +81,20 @@ def put(url, status, content_type, body, note):
                    "recorded_at": m["recorded_at"], "constructed": note}
 
 # 1. Complete subjects: StellarExpert's asset-metadata endpoint answered 402
-#    (Payment Required) at recording time, which the scanner rightly reports
-#    as an undetermined reputation. Every subject except the undetermined one
-#    gets the endpoint's documented "not listed" answer (404) instead. The
-#    metadata only adds an evidence line; it never changes severity.
+#    (Payment Required) at recording time. Every subject except the
+#    undetermined one gets the endpoint's documented "not listed" answer (404)
+#    instead. The metadata only adds an evidence line; neither its value nor
+#    its absence changes the verdict.
 se = "https://api.stellar.expert/explorer/public/asset/"
 for a in [clear, high, critical] + extra:
     put(se + a, 404, "application/json", b'{"error":"Not Found","status":404}\n',
         "404 in place of a live 402: see README")
+
+#    The undetermined subject needs a source that can escalate to be down, so
+#    its directory lookup is an outage.
+put("https://api.stellar.expert/explorer/directory/" + undetermined.split("-", 1)[1], 503,
+    "application/json", b'{"error":"Service Unavailable","status":503}\n',
+    "directory outage for the undetermined subject: see README")
 
 # 2. The synthetic exposure account. Its id is derived from a fixed phrase, so
 #    it names nobody; its body has the shape of a real Horizon account record

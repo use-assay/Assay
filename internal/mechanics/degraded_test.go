@@ -114,7 +114,8 @@ func TestUnreachableSourceIsRecordedAsEvidence(t *testing.T) {
 	}
 }
 
-// Both endpoints are consumed independently, so either being down has to count.
+// Both endpoints that can escalate are consumed independently, so either being
+// down has to count.
 func TestEitherSourceFailingIsEnough(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -126,16 +127,74 @@ func TestEitherSourceFailingIsEnough(t *testing.T) {
 			s.BlockedURL = "https://api.stellar.expert/explorer/directory/blocked-domains/example.test"
 			s.BlockedErr = "context deadline exceeded"
 		}},
-		{"asset", func(s *mechanics.Subject) {
-			s.ExpertAssetURL = "https://api.stellar.expert/explorer/public/asset/DOGE-" + testIssuer
-			s.ExpertAssetErr = "context deadline exceeded"
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !run(t, subject(tc.mut)).Undetermined {
 				t.Fatalf("%s failing did not mark the report undetermined", tc.name)
 			}
 		})
+	}
+}
+
+// The asset metadata is descriptive: supply, holder counts and a rating. Its
+// absence cannot hide an escalation, so it does not make the verdict a floor.
+// The report still has to say it is missing, and must not claim that data came
+// back when none did.
+func TestMissingAssetMetadataDoesNotBlockTheVerdict(t *testing.T) {
+	missing := func(s *mechanics.Subject) {
+		s.ExpertAssetURL = "https://api.stellar.expert/explorer/public/asset/DOGE-" + testIssuer
+		s.ExpertAssetErr = "status 402"
+	}
+	// Both lookups that can escalate answered and had nothing on this issuer.
+	rep := run(t, subject(func(s *mechanics.Subject) {
+		s.Issuer.HomeDomain = "example.test"
+		s.Directory, s.Blocked = nil, nil
+		missing(s)
+	}))
+	if rep.Undetermined || len(rep.UndeterminedBySource) != 0 {
+		t.Fatalf("missing metadata made the report undetermined: %v", rep.UndeterminedBySource)
+	}
+	for _, f := range rep.Findings {
+		if f.Check != "reputation" {
+			continue
+		}
+		if !strings.Contains(f.Reasoning, "asset metadata") || !strings.Contains(f.Reasoning, "not retrievable") {
+			t.Errorf("reasoning does not say the metadata is missing: %q", f.Reasoning)
+		}
+		if strings.Contains(f.Reasoning, "returned data") {
+			t.Errorf("a failed lookup was reported as returned data: %q", f.Reasoning)
+		}
+	}
+
+	for name, fail := range map[string]func(*mechanics.Subject){
+		"directory": func(s *mechanics.Subject) { s.DirectoryErr = "status 503" },
+		"blocklist": func(s *mechanics.Subject) {
+			s.Issuer.HomeDomain = "example.test"
+			s.BlockedURL = "https://api.stellar.expert/explorer/directory/blocked-domains/example.test"
+			s.BlockedErr = "status 503"
+		},
+	} {
+		if !run(t, subject(func(s *mechanics.Subject) { missing(s); fail(s) })).Undetermined {
+			t.Errorf("with the metadata also missing, a failed %s no longer blocks the verdict", name)
+		}
+	}
+}
+
+// This is the premise of the test above. If a metadata value ever starts to
+// affect severity, its absence becomes a gap in the verdict again.
+func TestAssetMetadataNeverChangesSeverity(t *testing.T) {
+	base := run(t, subject(func(*mechanics.Subject) {}))
+	worst := stellarexpert.Asset{Supply: "1"}
+	best := stellarexpert.Asset{Supply: "9223372036854775807"}
+	best.Rating.Age, best.Rating.Activity, best.Rating.Trustlines = 10, 10, 10
+	best.Rating.Liquidity, best.Rating.Volume7d, best.Rating.Interop = 10, 10, 10
+	best.Rating.Average = 10
+	for _, a := range []stellarexpert.Asset{{}, worst, best} {
+		rep := run(t, subject(func(s *mechanics.Subject) { s.ExpertAsset = &a }))
+		if rep.Severity != base.Severity || rep.Base != base.Base || rep.Undetermined != base.Undetermined {
+			t.Errorf("metadata %+v changed the verdict: %v/%v/%v, want %v/%v/%v", a,
+				rep.Severity, rep.Base, rep.Undetermined, base.Severity, base.Base, base.Undetermined)
+		}
 	}
 }
 
