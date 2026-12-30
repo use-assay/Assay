@@ -33,7 +33,7 @@ github.com/use-assay/assay/internal/sbom	93.6
 github.com/use-assay/assay/internal/scan	87.9
 github.com/use-assay/assay/internal/sep1	90.7
 github.com/use-assay/assay/internal/sep1/sep1data	0.0
-github.com/use-assay/assay/internal/stellarexpert	81.1
+github.com/use-assay/assay/internal/stellarexpert	81.8
 github.com/use-assay/assay/internal/stellarexpert/expertdata	0.0
 github.com/use-assay/assay/internal/strkey	93.2
 github.com/use-assay/assay/internal/temporal	92.4
