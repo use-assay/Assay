@@ -17,7 +17,7 @@ github.com/use-assay/assay/internal/attest	94.6
 github.com/use-assay/assay/internal/attester	81.5
 github.com/use-assay/assay/internal/bundle	67.1
 github.com/use-assay/assay/internal/cache	90.4
-github.com/use-assay/assay/internal/clockskew	69.0
+github.com/use-assay/assay/internal/clockskew	100.0
 github.com/use-assay/assay/internal/differential	86.6
 github.com/use-assay/assay/internal/eval	82.3
 github.com/use-assay/assay/internal/fixtures	76.2
