@@ -22,8 +22,8 @@ github.com/use-assay/assay/internal/differential	86.6
 github.com/use-assay/assay/internal/eval	82.3
 github.com/use-assay/assay/internal/fixtures	76.2
 github.com/use-assay/assay/internal/history	84.8
-github.com/use-assay/assay/internal/horizon	70.9
-github.com/use-assay/assay/internal/horizon/horizondata	0.0
+github.com/use-assay/assay/internal/horizon	84.0
+github.com/use-assay/assay/internal/horizon/horizondata	26.9
 github.com/use-assay/assay/internal/mechanics	94.0
 github.com/use-assay/assay/internal/registry	86.8
 github.com/use-assay/assay/internal/replay	87.1
