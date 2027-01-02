@@ -559,23 +559,6 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 			return 0, fmt.Errorf("horizon: get %s on %s: status %d", path, baseURL, status)
 		}
 
-		ledgerSeq := parseLatestLedger(resp.Header)
-		if ledgerSeq == 0 && path != "/" && path != "" {
-			// Ask the endpoint that served this record first, so the
-			// freshness figure describes the data actually used. The
-			// remaining endpoints are only a fallback.
-			ordered := make([]string, 0, len(urls))
-			ordered = append(ordered, baseURL)
-			for _, u := range urls {
-				if u != baseURL {
-					ordered = append(ordered, u)
-				}
-			}
-			if rootSeq, err := c.latestLedger(ctx, ordered); err == nil && rootSeq > 0 {
-				ledgerSeq = rootSeq
-			}
-		}
-
 		dec := json.NewDecoder(resp.Body)
 		if err := dec.Decode(out); err != nil {
 			_ = resp.Body.Close()
@@ -593,6 +576,26 @@ func (c *Client) getWithLedger(ctx context.Context, path string, out any) (int64
 			return 0, fmt.Errorf("horizon: decode %s on %s: trailing data: %w", path, baseURL, err)
 		}
 		_ = resp.Body.Close()
+
+		// Release the record response before requesting the root from the
+		// same host: a transport may allow only one connection per host.
+		ledgerSeq := parseLatestLedger(resp.Header)
+		if ledgerSeq == 0 && path != "/" && path != "" {
+			// Ask the endpoint that served this record first, so the
+			// freshness figure describes the data actually used. The
+			// remaining endpoints are only a fallback.
+			ordered := make([]string, 0, len(urls))
+			ordered = append(ordered, baseURL)
+			for _, u := range urls {
+				if u != baseURL {
+					ordered = append(ordered, u)
+				}
+			}
+			if rootSeq, err := c.latestLedger(ctx, ordered); err == nil && rootSeq > 0 {
+				ledgerSeq = rootSeq
+			}
+		}
+
 		// Record the URL that answered for evidence attribution.
 		c.lastURLMu.Lock()
 		c.LastURL = baseURL
