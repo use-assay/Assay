@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestRunNothingToDo(t *testing.T) {
-	err := run(nil, &bytes.Buffer{})
+	err := run(nil, &bytes.Buffer{}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "nothing to do") {
 		t.Fatalf("got %v, want nothing-to-do error", err)
 	}
@@ -24,11 +25,11 @@ func TestOutRoundTripsThroughCompare(t *testing.T) {
 	record := filepath.Join(dir, "record.json")
 	var stdout bytes.Buffer
 
-	if err := run([]string{"-fixtures", fixtures, "-out", record}, &stdout); err != nil {
+	if err := run([]string{"-fixtures", fixtures, "-out", record}, &stdout, io.Discard); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	stdout.Reset()
-	if err := run([]string{"-fixtures", fixtures, "-compare", record}, &stdout); err != nil {
+	if err := run([]string{"-fixtures", fixtures, "-compare", record}, &stdout, io.Discard); err != nil {
 		t.Fatalf("compare: %v", err)
 	}
 	if strings.Contains(stdout.String(), "movement (") {
@@ -41,7 +42,7 @@ func TestStrictFailsWhenBaselineMoves(t *testing.T) {
 	dir := t.TempDir()
 	record := filepath.Join(dir, "record.json")
 	var stdout bytes.Buffer
-	if err := run([]string{"-fixtures", fixtures, "-out", record}, &stdout); err != nil {
+	if err := run([]string{"-fixtures", fixtures, "-out", record}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(record)
@@ -56,7 +57,7 @@ func TestStrictFailsWhenBaselineMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout.Reset()
-	err = run([]string{"-fixtures", fixtures, "-compare", record, "-strict"}, &stdout)
+	err = run([]string{"-fixtures", fixtures, "-compare", record, "-strict"}, &stdout, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "classifier output moved") {
 		t.Fatalf("got %v, want strict movement failure", err)
 	}
@@ -65,7 +66,7 @@ func TestStrictFailsWhenBaselineMoves(t *testing.T) {
 func TestConfusionPrintsSampleSizes(t *testing.T) {
 	fixtures := filepath.Join("..", "..", "internal", "mechanics", "testdata")
 	var stdout bytes.Buffer
-	if err := run([]string{"-fixtures", fixtures, "-confusion"}, &stdout); err != nil {
+	if err := run([]string{"-fixtures", fixtures, "-confusion"}, &stdout, io.Discard); err != nil {
 		t.Fatalf("confusion: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "sample_size") {

@@ -436,6 +436,22 @@ and undetermined counts per severity level and per check. Sample size is
 printed with every row so the contributor can judge whether the corpus is
 large enough to trust the figures.
 
+### Machine-readable output
+
+```sh
+go run ./cmd/eval -confusion -precision-recall -json | python3 -m json.tool
+```
+
+With `-json`, a successful `-confusion` or `-compare` run writes one JSON
+object to stdout. Fixture ages, stale warnings and any `-out` confirmation
+stay visible on stderr. Without `-json` they remain on stdout.
+
+The matrix includes `version`, `sample_size`, `corpus_size`, `severity_rows`
+and `check_rows`. `-precision-recall` adds `precision_recall` with the
+sample-size caveat. `-compare FILE` alone returns a diff (`severity_movements`,
+`mechanics_movements`, `evidence_movements`, `undetermined`, `added` and
+`removed`); with `-confusion` the same diff is nested under `compare`.
+
 ### Reading the output
 
 The matrix has two tables:

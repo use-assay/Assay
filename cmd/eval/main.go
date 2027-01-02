@@ -24,13 +24,13 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "eval:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, stdout io.Writer) error {
+func run(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	fixtures := fs.String("fixtures", "internal/mechanics/testdata", "corpus fixture root")
 	out := fs.String("out", "", "write a run record to this file")
@@ -54,7 +54,12 @@ func run(args []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("eval: %w", err)
 	}
-	if err := printFixtureAges(stdout, rec, captureDates, time.Now().UTC()); err != nil {
+	// Keep fixture warnings visible without prefixing a JSON document with text.
+	diagnostics := stdout
+	if *asJSON && (*confusion || *compare != "") {
+		diagnostics = stderr
+	}
+	if err := printFixtureAges(diagnostics, rec, captureDates, time.Now().UTC()); err != nil {
 		return err
 	}
 
@@ -62,7 +67,7 @@ func run(args []string, stdout io.Writer) error {
 		if err := writeRecord(*out, rec); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(stdout, "recorded %d subjects under %s -> %s\n", len(rec.Subjects), rec.Version, *out)
+		_, _ = fmt.Fprintf(diagnostics, "recorded %d subjects under %s -> %s\n", len(rec.Subjects), rec.Version, *out)
 	}
 
 	var diff *eval.Diff
