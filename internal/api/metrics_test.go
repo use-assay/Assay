@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/use-assay/assay/internal/horizon"
+	"github.com/use-assay/assay/internal/scan"
 	"github.com/use-assay/assay/internal/version"
 )
 
@@ -231,5 +233,28 @@ func TestMetricsBuildInfoPrometheus(t *testing.T) {
 	}
 	if len(found) != 1 || found[0] != "pubnet" {
 		t.Fatalf("expected one assay_build_info series for network pubnet, got networks %v in:\n%s", found, rec.Body.String())
+	}
+}
+
+func TestMetricsBuildInfoPrometheusForEachServedNetwork(t *testing.T) {
+	srv := NewServer(nil)
+	srv.Networks = map[horizon.Network]*scan.Scanner{
+		horizon.PublicNet: scan.New(),
+		horizon.TestNet:   scan.New(),
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/metrics?format=prometheus", nil)
+	srv.Handler().ServeHTTP(rec, req)
+
+	re := regexp.MustCompile(`^assay_build_info\{version="[^"]*",commit="[^"]*",network="([^"]*)"\} 1$`)
+	var networks []string
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if m := re.FindStringSubmatch(line); m != nil {
+			networks = append(networks, m[1])
+		}
+	}
+	if got, want := strings.Join(networks, ","), "pubnet,testnet"; got != want {
+		t.Fatalf("build_info networks = %q, want %q in:\n%s", got, want, rec.Body.String())
 	}
 }
