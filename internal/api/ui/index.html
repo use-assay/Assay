@@ -84,6 +84,23 @@
                       gap: .25rem .8rem; margin: 0; font-size: .88rem; }
   .details-panel dt { color: var(--muted); font-weight: 600; }
   .details-panel dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+  /* Sources block (#768): each consulted source with its state and reason.
+     Collapsed by default so a complete scan stays compact; a failed source
+     is marked with a dashed critical border and a strong state word, not by
+     colour alone. */
+  .sources-panel { border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem;
+                   margin: 0 0 1.5rem; background: var(--panel); overflow-wrap: anywhere; }
+  .sources-panel summary { cursor: pointer; font-weight: 600; }
+  .sources-list { list-style: none; padding: 0; margin: .6rem 0 0; }
+  .source-row { border: 1px solid var(--line); border-left: 3px solid var(--line);
+                border-radius: 6px; padding: .5rem .7rem; margin-bottom: .4rem; }
+  .source-row .source-name { font-family: ui-monospace, monospace; font-weight: 600; }
+  .source-row .source-state { margin-left: .5rem; font-size: .78rem; font-weight: 700;
+                              text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .source-row .source-reason { margin: .25rem 0 0; color: var(--muted); font-size: .85rem; }
+  .source-row.source-failed { border-style: dashed; border-color: var(--critical);
+                              border-left: 4px solid var(--critical); background: var(--bg); }
+  .source-row.source-failed .source-state { color: var(--critical); }
 
   .finding { border: 1px solid var(--line); border-left: 3px solid var(--line);
              border-radius: 6px; padding: .8rem 1rem; margin-bottom: .7rem; }
@@ -435,6 +452,17 @@ const MESSAGES = {
     'details.bound': "Scanner bound",
     'details.version': "Scanner version",
     'details.window': "Observation window",
+    'sources.heading': "Data sources",
+    'sources.none': "This report lists no data sources.",
+    'sources.unknownSource': "unknown source",
+    'sources.reason': "Reason: {reason}",
+    'sources.noReason': "No reason recorded.",
+    'sources.state.answered': "Answered",
+    'sources.state.notListed': "Not listed",
+    'sources.state.failed': "Failed",
+    'sources.state.skipped': "Skipped",
+    'sources.state.notApplicable': "Not applicable",
+    'sources.state.unknown': "Unknown",
     'sev.heading': "Severity — issuer capability",
     'floor.strong': "This level is a floor.",
     'floor.body': "A check could not complete, so the issuer can do at least this much; a source that did not answer could make the true level higher.",
@@ -607,6 +635,17 @@ const MESSAGES = {
     'details.bound': "Scanner lié",
     'details.version': "Version du scanner",
     'details.window': "Fenêtre d'observation",
+    'sources.heading': "Sources de données",
+    'sources.none': "Ce rapport ne liste aucune source de données.",
+    'sources.unknownSource': "source inconnue",
+    'sources.reason': "Motif : {reason}",
+    'sources.noReason': "Aucun motif enregistré.",
+    'sources.state.answered': "Répondu",
+    'sources.state.notListed': "Non listé",
+    'sources.state.failed': "Échec",
+    'sources.state.skipped': "Ignoré",
+    'sources.state.notApplicable': "Non applicable",
+    'sources.state.unknown': "Inconnu",
     'sev.heading': "Sévérité — capacité de l'émetteur",
     'floor.strong': "Ce niveau est un plancher.",
     'floor.body': "Une vérification n'a pas pu se terminer : l'émetteur peut faire au moins ceci, et une source qui n'a pas répondu pourrait rendre le niveau réel plus élevé.",
@@ -779,6 +818,17 @@ const MESSAGES = {
     'details.bound': "Escáner vinculado",
     'details.version': "Versión del escáner",
     'details.window': "Ventana de observación",
+    'sources.heading': "Fuentes de datos",
+    'sources.none': "Este informe no lista ninguna fuente de datos.",
+    'sources.unknownSource': "fuente desconocida",
+    'sources.reason': "Motivo: {reason}",
+    'sources.noReason': "No se registró ningún motivo.",
+    'sources.state.answered': "Respondió",
+    'sources.state.notListed': "No listado",
+    'sources.state.failed': "Falló",
+    'sources.state.skipped': "Omitido",
+    'sources.state.notApplicable': "No aplicable",
+    'sources.state.unknown': "Desconocido",
     'sev.heading': "Severidad — capacidad del emisor",
     'floor.strong': "Este nivel es un suelo.",
     'floor.body': "Una comprobación no pudo completarse: el emisor puede hacer al menos esto, y una fuente que no respondió podría hacer que el nivel real fuera más alto.",
@@ -1264,6 +1314,7 @@ async function render(rep, undeterminedHeader, asset, holder, token) {
   frag.append(axes(rep, degraded));
   const details = detailsPanel(rep);
   if (details) frag.append(details);
+  frag.append(sourcesPanel(rep.sources));
   frag.append(el('h2', null, t('reasoning.heading')));
   frag.append(findings(rep));
 
@@ -1303,6 +1354,51 @@ function networkPanel(network) {
   card.append(el('h2', null, t('network.heading')));
   card.append(el('div', 'network-value', network));
   return card;
+}
+
+// sourceStateLabel maps the API outcome to its catalog string. Unknown
+// outcomes render as "Unknown" rather than as a raw key.
+function sourceStateLabel(state) {
+  switch (state) {
+    case 'answered': return t('sources.state.answered');
+    case 'not_listed': return t('sources.state.notListed');
+    case 'failed': return t('sources.state.failed');
+    case 'skipped': return t('sources.state.skipped');
+    case 'not_applicable': return t('sources.state.notApplicable');
+    default: return t('sources.state.unknown');
+  }
+}
+
+// sourcesPanel renders the report's sources block (#768): which data sources
+// answered, failed, were skipped or did not apply, with the reason each gave.
+// It is collapsible and still renders an explicit empty state when the report
+// carries no sources.
+function sourcesPanel(sources) {
+  const list = Array.isArray(sources) ? sources : [];
+  const panel = el('details', 'sources-panel');
+  panel.append(el('summary', null, t('sources.heading')));
+
+  if (!list.length) {
+    panel.append(note(t('sources.none')));
+    return panel;
+  }
+
+  const items = el('ul', 'sources-list');
+  for (const src of list) {
+    const entry = src && typeof src === 'object' ? src : {};
+    const state = String(entry.outcome || 'unknown');
+    const row = el('li', 'source-row' + (state === 'failed' ? ' source-failed' : ''));
+    row.dataset.state = state;
+    row.append(el('span', 'source-name',
+      entry.source ? String(entry.source) : t('sources.unknownSource')));
+    row.append(el('span', 'source-state', sourceStateLabel(state)));
+    const reason = typeof entry.reason === 'string' && entry.reason.trim()
+      ? entry.reason : t('sources.noReason');
+    row.append(el('p', 'source-reason', t('sources.reason', { reason: reason })));
+    items.append(row);
+  }
+  panel.append(items);
+  return panel;
 }
 
 function clockSkewPanel(skews) {

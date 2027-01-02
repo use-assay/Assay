@@ -124,6 +124,35 @@ func TestUIIndexRendersUndeterminedAsFloor(t *testing.T) {
 
 }
 
+// TestUIIndexRendersSourcesPanel pins the sources block (#768): the page reads
+// rep.sources, renders a collapsible panel with each source's state and
+// reason, marks failed sources distinctly, and has an explicit empty state
+// when the report carries no sources.
+func TestUIIndexRendersSourcesPanel(t *testing.T) {
+	html := readUISource(t)
+	for _, want := range []struct{ name, needle string }{
+		{"renders the sources panel from the report", "sourcesPanel(rep.sources)"},
+		{"uses a collapsible details panel", "el('details', 'sources-panel')"},
+		{"names the panel", "t('sources.heading')"},
+		{"handles a report with no sources", "Array.isArray(sources) ? sources : []"},
+		{"shows an explicit empty state", "t('sources.none')"},
+		{"reads each source's outcome", "entry.outcome"},
+		{"reads each source's reason", "entry.reason"},
+		{"falls back when the reason is absent", "t('sources.noReason')"},
+		{"labels the reason", "t('sources.reason'"},
+		{"maps the answered outcome", "t('sources.state.answered')"},
+		{"maps the not-listed outcome", "t('sources.state.notListed')"},
+		{"maps the failed outcome", "t('sources.state.failed')"},
+		{"marks failed sources", "' source-failed'"},
+		{"styles failed sources distinctly", ".source-row.source-failed"},
+		{"records the outcome state on the row", "row.dataset.state = state"},
+	} {
+		if !strings.Contains(html, want.needle) {
+			t.Errorf("ui/index.html no longer %s (missing %q)", want.name, want.needle)
+		}
+	}
+}
+
 func TestUIIndexRendersNetworkAndClockSkew(t *testing.T) {
 	src, err := os.ReadFile("ui/index.html")
 	if err != nil {
