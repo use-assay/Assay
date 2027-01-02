@@ -10,7 +10,7 @@ github.com/use-assay/assay/cmd/attestfixture	64.5
 github.com/use-assay/assay/cmd/eval	59.1
 github.com/use-assay/assay/cmd/refreshfixture	72.6
 github.com/use-assay/assay/cmd/sbom	68.8
-github.com/use-assay/assay/internal/api	88.1
+github.com/use-assay/assay/internal/api	88.2
 github.com/use-assay/assay/internal/archive	62.0
 github.com/use-assay/assay/internal/assetlist	92.3
 github.com/use-assay/assay/internal/attest	94.6
@@ -30,7 +30,7 @@ github.com/use-assay/assay/internal/replay	87.1
 github.com/use-assay/assay/internal/sac	95.6
 github.com/use-assay/assay/internal/sacadmin	57.9
 github.com/use-assay/assay/internal/sbom	93.6
-github.com/use-assay/assay/internal/scan	87.9
+github.com/use-assay/assay/internal/scan	89.8
 github.com/use-assay/assay/internal/sep1	90.7
 github.com/use-assay/assay/internal/sep1/sep1data	0.0
 github.com/use-assay/assay/internal/stellarexpert	81.8
