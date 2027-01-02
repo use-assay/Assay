@@ -167,6 +167,11 @@ matching section — see [CONTRIBUTING.md](CONTRIBUTING.md#changelog).
 
 ## CLI and HTTP API
 
+- **2027-01-02 — `eval -json` keeps stdout machine-readable.** Fixture ages,
+  stale warnings and the `-out` confirmation go to stderr when emitting a
+  matrix or comparison as JSON. Text output is unchanged
+  ([#596](https://github.com/use-assay/Assay/issues/596)).
+
 - **2026-12-30 — Missing StellarExpert asset metadata no longer makes a scan
   `undetermined`.** The endpoint moved to a paid plan and answers HTTP 402, so
   every pubnet scan reported `reputation` as undetermined and could not be

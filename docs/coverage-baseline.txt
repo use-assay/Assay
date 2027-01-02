@@ -7,7 +7,7 @@ github.com/use-assay/assay/cmd/assay	84.6
 github.com/use-assay/assay/cmd/assay-attester	61.2
 github.com/use-assay/assay/cmd/assay-wasm	36.0
 github.com/use-assay/assay/cmd/attestfixture	64.5
-github.com/use-assay/assay/cmd/eval	59.1
+github.com/use-assay/assay/cmd/eval	77.7
 github.com/use-assay/assay/cmd/refreshfixture	72.6
 github.com/use-assay/assay/cmd/sbom	68.8
 github.com/use-assay/assay/internal/api	88.2
